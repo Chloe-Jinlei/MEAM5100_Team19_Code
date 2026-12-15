@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T19 · SportsBall Console</title>
+<style>
+  #patrol-recover { display:block; width:100%; min-height:52px; padding:.75rem;
+    margin:.8rem 0; border:0; border-radius:.7rem; background:#1d4ed8; color:white;
+    font:inherit; font-weight:700; touch-action:manipulation; }
+  #patrol-recover:disabled { opacity:.55; }
+  :root { color-scheme: light; color: #172337; background: #eef2f7;
+          font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: clamp(.5rem, 2vw, 2rem) .5rem; }
+  main { box-sizing: border-box; max-width: 31rem; margin: 0 auto;
+         padding: clamp(.65rem, 3vw, 1.5rem); text-align: center;
+         background: #fff; border: 1px solid #dce4ee; border-radius: 1rem;
+         box-shadow: 0 10px 30px #142e4c13; }
+  h1 { margin: 0; font-size: clamp(1.2rem, 4.5vw, 1.9rem); }
+  .instructions { margin: .65rem 0 0; color: #475569; line-height: 1.5; }
+  .controls { display: grid;
+              grid-template-columns: clamp(3rem, 15vw, 4rem) minmax(0, 12rem) clamp(3rem, 15vw, 4rem);
+              grid-template-areas: ". forward ." "left joystick right" ". backward .";
+              align-items: center; justify-content: center;
+              gap: .375rem; max-width: 25rem; margin: .65rem auto .4rem; }
+  .controls button { display: grid; place-content: center; justify-items: center;
+                     gap: .15rem; min-height: 3rem;
+                     padding: .3rem; border: 0; border-radius: .65rem;
+                     background: #1d4ed8; color: #fff;
+                     font: 650 .8rem system-ui, sans-serif; cursor: pointer;
+                     user-select: none; touch-action: none; }
+  .controls button:active { filter: brightness(.76); }
+  .controls button:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+  .controls .symbol { font-size: 1.25rem; line-height: 1; }
+  [data-motion="forward"] { grid-area: forward; }
+  [data-motion="left"] { grid-area: left; }
+  [data-motion="right"] { grid-area: right; }
+  [data-motion="backward"] { grid-area: backward; }
+  #stop { display: block; width: 100%; min-height: 2.75rem; margin: .5rem 0;
+          border: 0; border-radius: .5rem; background: #b91c1c; color: #fff;
+          font: 700 1rem system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+  #stop:active { filter: brightness(.76); }
+  #stop:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+  #status { min-height: 1.4rem; margin: 0; padding: .65rem .4rem;
+            background: #f1f5f9; border-radius: .5rem; color: #334155; }
+  .test { margin-top: 1.3rem; padding-top: 1rem; border-top: 1px solid #dce4ee; }
+  .test h2 { margin: 0; font-size: 1.15rem; }
+  .test-controls { display: flex; flex-wrap: wrap; justify-content: center;
+                   gap: .5rem; margin: .85rem 0; }
+  .test-controls button { padding: .65rem .8rem; border: 1px solid #c3d2ea;
+                          border-radius: .5rem; background: #eaf1ff; color: #172337;
+                          font: inherit; cursor: pointer; user-select: none; touch-action: none; }
+  .test-controls button:active { background: #c3d2ea; }
+  .readings { width: 100%; margin-top: .85rem; border-collapse: collapse;
+              font-variant-numeric: tabular-nums; }
+  .readings th, .readings td { padding: .45rem .15rem; border-bottom: 1px solid #dce4ee; }
+  .readings tbody th { text-align: left; }
+  .readings-note { margin: .6rem 0 0; font-size: .9rem; color: #475569; }
+  .speed-settings { margin-top: 1rem; border: 1px solid #dce4ee; border-radius: .6rem;
+                    padding: .6rem; }
+  .speed-settings legend { padding: 0 .4rem; font-weight: 650; }
+  .speed-fields { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem 1rem; }
+  .speed-fields label { display: grid; gap: .35rem; text-align: left; }
+  .speed-fields input { width: 7ch; padding: .35rem .5rem; font: inherit;
+                        color: inherit; border: 1px solid #8ca2bb; border-radius: .35rem; }
+  .speed-fields input:invalid { border-color: #b91c1c; }
+  .speed-settings p { margin: .6rem 0 0; font-size: .9rem; color: #475569; }
+  .joystick-panel { margin-top: .5rem; }
+  .joystick-panel > .instructions { margin: 0; font-size: .85rem; }
+  #joystick { grid-area: joystick; box-sizing: border-box; position: relative;
+              width: 100%; min-width: 0; aspect-ratio: 1;
+              margin: 0; border: 2px solid #8ca2bb; border-radius: 50%;
+              background: linear-gradient(#c3d2ea, #c3d2ea) center / 1px 100% no-repeat,
+                          linear-gradient(#c3d2ea, #c3d2ea) center / 100% 1px no-repeat, #eaf1ff;
+              touch-action: none; user-select: none; cursor: grab; }
+  #joystick:active { cursor: grabbing; }
+  #joystick-thumb { position: absolute; left: 50%; top: 50%; width: clamp(3rem, 13vw, 3.8rem); height: clamp(3rem, 13vw, 3.8rem);
+                    border-radius: 50%; background: #1d4ed8; pointer-events: none;
+                    transform: translate(-50%, -50%); box-shadow: 0 3px 9px #142e4c33; }
+  #joystick-output { margin: .3rem 0 .4rem; font-size: .85rem;
+                     font-variant-numeric: tabular-nums; color: #475569; }
+  .encoder-summary { padding: .5rem; border: 1px solid #c3d2ea;
+                     border-radius: .6rem; background: #f1f5f9; }
+  .encoder-summary h2 { margin: 0 0 .3rem; font-size: .95rem; }
+  .encoder-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .encoder-counts div { display: grid; gap: .15rem; min-width: 0; }
+  .encoder-counts span { font-size: .8rem; color: #475569; }
+  .encoder-counts strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .encoder-summary .readings-note { margin: .25rem 0 0; font-size: .75rem; }
+  button:disabled { opacity: .45; cursor: default; }
+  .tof-panel { margin: .7rem 0; padding: .6rem; border: 1px solid #c3d2ea;
+               border-radius: .6rem; background: #f8fafc; }
+  .tof-panel h2 { margin: 0; font-size: 1.05rem; }
+  .tof-panel .readings { margin-top: .35rem; font-size: .85rem; }
+  .tof-panel td { overflow-wrap: anywhere; }
+  .tof-value { font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
+  .tof-ok { color: #166534; }
+  .tof-fault { color: #92400e; }
+  .patrol-panel { margin: .7rem 0; padding: .7rem; border: 1px solid #a8c8b7;
+                  border-radius: .6rem; background: #f0fdf4; }
+  .patrol-panel h2 { margin: 0; font-size: 1.1rem; }
+  .patrol-actions { display: flex; gap: .6rem; margin-top: .7rem; }
+  .patrol-actions button { flex: 1; min-height: 2.7rem; border: 0; border-radius: .5rem;
+                           color: white; font: 650 .9rem system-ui; cursor: pointer; }
+  #patrol-start { background: #166534; }
+  #patrol-stop { background: #b91c1c; }
+  .patrol-settings { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .6rem; }
+  .patrol-settings label { display: grid; gap: .2rem; text-align: left; font-size: .8rem; }
+  .patrol-settings input { box-sizing: border-box; width: 100%; min-width: 0; padding: .35rem; font: inherit; }
+  #patrol-state { font-weight: 700; overflow-wrap: anywhere; }
+  .s3-panel { margin: .7rem 0; padding: .7rem; border: 2px solid #1d4ed8; border-radius: .6rem; background: #eff6ff; }
+  .s3-panel.bypass { border-color: #b91c1c; background: #fef2f2; }
+  .s3-panel h2 { margin: 0; font-size: 1.1rem; }
+  #s3-status { font-weight: 700; overflow-wrap: anywhere; }
+  #s3-bypass { width: 100%; min-height: 2.7rem; margin-top: .5rem; border: 0; border-radius: .5rem;
+               color: white; font: 650 .9rem system-ui; cursor: pointer; background: #1d4ed8; }
+  .s3-panel.bypass #s3-bypass { background: #b91c1c; }
+  .vive-panel { margin: .7rem 0; padding: .7rem; border: 2px solid #7c3aed; border-radius: .6rem; background: #f5f3ff; }
+  .vive-panel h2 { margin: 0; font-size: 1.1rem; }
+  .vive-panel button { min-height: 2.5rem; border: 0; border-radius: .5rem; color: white; font: 650 .85rem system-ui;
+                       cursor: pointer; background: #6d28d9; padding: 0 .6rem; }
+  #vive-start { background: #166534; } #vive-stop { background: #b91c1c; }
+  .vive-grid { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: .35rem; align-items: center; margin-top: .5rem; font-size: .85rem; }
+  .vive-grid input, .vive-cal input { box-sizing: border-box; width: 100%; min-width: 0; padding: .3rem; font: inherit; }
+  .vive-cal { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: .4rem; font-size: .8rem; }
+  .vive-cal label { display: grid; gap: .15rem; }
+  #vive-pose, #vive-nav { font-weight: 700; overflow-wrap: anywhere; }
+</style><style>:root{color-scheme:light;color:#182a38;background:#edf1f1;font-family:Segoe UI,Microsoft YaHei,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;padding:0 0 110px}main{max-width:1120px;margin:0 auto;padding:24px;background:transparent;border:0;box-shadow:none;text-align:left}
+.app-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.eyebrow{font-size:12px;letter-spacing:.14em;color:#52716f;font-weight:700}.app-head h1{font-size:28px;letter-spacing:-.03em;margin:5px 0}.app-head p{margin:0;color:#637983;font-size:13px}.version{font:12px ui-monospace,monospace;background:white;border:1px solid #d3dfde;padding:8px 12px;border-radius:30px;white-space:nowrap}
+.status-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#dce5e4;border:1px solid #dce5e4;border-radius:14px;overflow:hidden}.status-strip>div{background:#fff;padding:16px 18px}.status-strip small{display:block;color:#647c84;font-size:11px;letter-spacing:.05em;margin-bottom:6px}.status-strip strong{font-size:20px;font-variant-numeric:tabular-nums}.status-strip strong.bad{color:#a02e25}
+.bench-banner{margin:12px 0;padding:10px 14px;border:1px solid #e7c38a;border-radius:9px;background:#fff4df;color:#845008;font-size:12px;line-height:1.65}.tabs{display:flex;gap:4px;overflow-x:auto;margin:20px 0;border-bottom:1px solid #d5dfdf;padding-bottom:9px}.tabs button{white-space:nowrap;border:0;border-radius:7px;padding:10px 16px;background:transparent;color:#60747b;font-size:14px;font-weight:600;cursor:pointer}.tabs button[aria-selected=true]{background:#183a3b;color:white}.tabs button:focus-visible{outline:3px solid #ca7c26}
+[hidden]{display:none!important}.view-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:25px 0 15px}.view-heading h2{margin:0;font-size:21px}.muted{font-size:13px;color:#647c84;line-height:1.6}.cards{display:grid;grid-template-columns:1.15fr 1fr;gap:16px}.card{background:#fff;border:1px solid #d9e2e2;border-radius:14px;padding:22px;min-width:0}.card h3{margin:0 0 10px;font-size:17px}.card.hero{background:#183a3b;color:#fff;border-color:#183a3b}.hero .muted{color:#b6cdcb}.hero .kicker{color:#eab86d;font-size:12px;letter-spacing:.08em}.hero h3{font-size:26px;line-height:1.4;margin:16px 0}.action-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.action-grid button,.action-row button,.card>a,.card button{font:600 14px Segoe UI,Microsoft YaHei,system-ui,sans-serif;min-height:45px;padding:10px 14px;border:1px solid #ccdad9;border-radius:8px;background:#f3f7f6;color:#244a4a;cursor:pointer;text-decoration:none}.action-grid .primary{background:#eeb264;color:#2b3029;border-color:#eeb264;grid-column:1/-1;min-height:64px;font-size:18px}.action-row{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}.card button.danger{background:#fbe9e5;border-color:#edc6bf;color:#a3332a}button:disabled{opacity:.5;cursor:wait}button:focus-visible,a:focus-visible{outline:3px solid #d9963c;outline-offset:3px}.badge{display:inline-block;background:#e8efed;border-radius:5px;padding:4px 8px;font-size:12px;color:#46675f}.steps{display:grid;gap:15px;margin-top:20px}.steps>div{display:flex;gap:12px;align-items:start}.step-num{background:#eff4f2;border-radius:50%;min-width:26px;height:26px;text-align:center;padding-top:3px;color:#52716a;font-size:12px}.steps p{margin:0;font-size:13px;line-height:1.6;color:#4e6870}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;font-size:12px;color:#536e75}.toolbar button{border:1px solid #c9d6d4;border-radius:6px;padding:8px 12px;background:white;color:#244a4a;cursor:pointer}.toolbar select{padding:6px;border:1px solid #c9d6d4;border-radius:5px;background:#fff}.log-output{font:12px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f6f5;border-radius:8px;padding:14px;min-height:70px;max-height:250px;overflow:auto;margin:14px 0 0}.stop-dock{position:fixed;bottom:0;left:0;right:0;z-index:20;background:#fffef9f5;border-top:1px solid #d9dfdc;backdrop-filter:blur(12px);padding:12px 20px}.dock-inner{max-width:1072px;margin:auto;display:flex;align-items:center;gap:20px}.stop-dock button{flex:0 0 220px;background:#a8332b;border:0;border-radius:9px;color:white;min-height:54px;font:bold 18px system-ui;cursor:pointer}.dock-copy{min-width:0}.dock-copy strong{display:block;font-size:12px;color:#4f676e}.dock-copy span{display:block;font-size:12px;color:#73868b;margin-top:4px;overflow-wrap:anywhere}
+#request-feedback:empty{display:none}
+#legacy{display:none}.joystick-panel,.speed-settings,.test,.tof-panel,.patrol-panel,.vive-panel,.s3-panel{background:#fff;border:1px solid #d9e2e2;border-radius:12px;padding:18px;margin:0 0 16px;text-align:center}.joystick-panel{max-width:480px;margin:auto auto 16px}.speed-settings{margin-top:16px}.patrol-panel,.vive-panel{max-width:none}.s3-panel{border-color:#e9c68f;background:#fffaf0}#stop{display:none}.patrol-panel h2,.vive-panel h2,.tof-panel h2,.test h2{font-size:18px}.readings{font-size:13px}.patrol-settings,.vive-cal{gap:12px}.patrol-settings input,.vive-grid input,.vive-cal input{border:1px solid #b9ccca;border-radius:6px;padding:8px;background:#fff}.patrol-actions button,#patrol-recover,.vive-panel button{background:#285d59}.readings-note,.instructions{font-size:12px;line-height:1.6}.link-list{display:grid;gap:9px}.link-list a{display:flex;justify-content:space-between;padding:13px;border:1px solid #d9e4e1;border-radius:8px;color:#285d59;text-decoration:none;font-size:14px}.link-list a span{font-size:11px;color:#78908b}#request-feedback{font-size:12px;color:#9c352d;min-height:18px}.s3-command-status{font-size:13px;line-height:1.6}.arm-group{margin-top:14px}.arm-group h4{font-size:13px;color:#6c7c7a;margin:16px 0 8px}.app-footer{font-size:11px;color:#7c8e91;margin-top:22px}.app-footer span{margin-right:20px}
+@media(min-width:850px){#view-drive .drive-columns{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.patrol-settings{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:650px){main{padding:16px}.app-head h1{font-size:23px}.version{font-size:10px;padding:7px}.status-strip{grid-template-columns:repeat(2,1fr)}.status-strip>div{padding:11px 14px}.status-strip strong{font-size:17px}.cards{grid-template-columns:1fr}.card{padding:18px}.hero h3{font-size:22px;line-height:1.25;margin:12px 0}.hero .muted{font-size:12px;line-height:1.5;margin:10px 0 14px}.tabs{margin:16px 0}.tabs button{padding:9px 12px}.toolbar{margin:10px 0;gap:8px}.stop-dock{padding:10px 16px}.dock-inner{gap:12px}.stop-dock button{flex-basis:135px;min-height:52px}.dock-copy span{font-size:10px}.view-heading{margin:14px 0 10px}.view-heading h2{font-size:19px}.app-head p{font-size:11px}}
+</style>
+<main><a href="/s3/hpatrol" style="display:block;padding:18px;margin:12px;background:#7139a8;color:white;font-size:22px;font-weight:bold;text-align:center;border-radius:12px">High Goal: Start / Calibration / Status →</a><header class="app-head"><div><div class="eyebrow">TEAM 19 / MEAM 5100</div><h1>SportsBall Console</h1><p>Match controls, driving and diagnostics, one place. </p></div><div class="version">WEB 26.12.08 / v1</div></header>
+<div class="status-strip" aria-live="polite">
+  <div><small>STAMINA</small><strong id="app-sp">Awaiting refresh</strong></div>
+  <div><small>DRIVE LINK</small><strong id="app-link">Unconfirmed</strong></div>
+  <div><small>LOW-GOAL TASK</small><strong id="app-mode">Not refreshed</strong></div>
+  <div><small>STATUS AGE</small><strong id="app-age">No data</strong></div>
+</div>
+<div class="bench-banner" id="bench-banner">Current source uses bench settings: Drive S3LINK_ENFORCE=0, S3 TEST_WITHOUT_TOPHAT=1. Before evaluation, set these respectively to 1 / 0 and rebuild both boards. The page does not replace hardware interlocks. </div>
+<nav class="tabs" role="tablist" aria-label="Control sections">
+  <button role="tab" id="tab-match" data-tab="match" aria-controls="view-match" aria-selected="true">Match</button>
+  <button role="tab" id="tab-drive" data-tab="drive" aria-controls="view-drive" aria-selected="false">Manual driving</button>
+  <button role="tab" id="tab-arm" data-tab="arm" aria-controls="view-arm" aria-selected="false">Arm / Gripper</button>
+  <button role="tab" id="tab-nav" data-tab="nav" aria-controls="view-nav" aria-selected="false">Low goal / Vive</button>
+  <button role="tab" id="tab-patrol" data-tab="patrol" aria-controls="view-patrol" aria-selected="false">Wall patrol</button>
+  <button role="tab" id="tab-diagnostics" data-tab="diagnostics" aria-controls="view-diagnostics" aria-selected="false">Diagnostics / Logs</button>
+</nav>
+<div class="toolbar"><button id="app-refresh">Refresh current section</button><label><input id="app-live" type="checkbox"> Auto refresh</label><select id="app-period" aria-label="Refresh interval"><option value="5000">5 s</option><option value="2000">2 s</option><option value="1000">1 s</option></select><span>Off by default · Each request counts as a packet · Paused in background</span></div>
+<p id="request-feedback" role="status" aria-live="polite"></p>
+<section id="view-match" role="tabpanel" aria-labelledby="tab-match">
+  <div class="view-heading"><h2>Ready, start scoring. </h2><span class="badge">Low goal / Autonomous tasks</span></div>
+  <div class="cards">
+    <article class="card hero"><div class="kicker">AUTONOMOUS SCORING</div><h3>Pick up a cube, <br>score at the nearest low goal. </h3><p class="muted">Pick up a cube and score at the nearest low goal. Before first use, check A / B goal coordinates and taught poses. </p><div class="action-grid"><button class="primary" data-goal="chain" data-g="n">Grab + Score nearest</button><button data-goal="start" data-g="n">Score nearest</button><button data-auto="start">Grab only</button><button data-beacon="start">Find Beacon</button></div></article>
+    <article class="card"><h3>Select goal</h3><p class="muted">A / B are configured low goals. Check that they are in the opposing half before starting. </p><div class="action-grid"><button data-goal="start" data-g="a">Score → A goal</button><button data-goal="start" data-g="b">Score → B goal</button><button data-goal="chain" data-g="a">Grab + A goal</button><button data-goal="chain" data-g="b">Grab + B goal</button></div><div class="steps"><div><span class="step-num">01</span><p>Before the match, check that Top Hat is working and low-goal teaching has been saved. </p></div><div><span class="step-num">02</span><p>First 30 seconds of autonomous operation: Do not operate the page after starting, do not refresh, allow the robot to run autonomously. </p></div><div><span class="step-num">03</span><p>STOP is fixed at the bottom. The message "Confirmed" means that the request received a reply. </p></div></div></article>
+  </div>
+  <pre class="log-output" id="app-task">Not yet queried: S3 task. Refresh to request a short status report. </pre>
+</section>
+<section id="view-drive" role="tabpanel" aria-labelledby="tab-drive" hidden><div class="view-heading"><h2>Manual driving</h2><span class="muted">Hold to drive, Release to stop</span></div><div class="drive-columns"><div id="drive-primary"></div><div id="drive-secondary"></div></div></section>
+<section id="view-arm" role="tabpanel" aria-labelledby="tab-arm" hidden><div class="view-heading"><h2>Arm and gripper</h2></div><div class="cards"><article class="card"><h3>Common gripper actions</h3><div class="action-grid" id="grip-main"></div><details class="arm-group"><summary>Fine adjustment and calibration</summary><div class="action-row" id="grip-fine"></div><p class="muted">Saving calibration updates the robot settings. Check the mechanism position before saving. </p><div class="action-row" id="grip-save"></div></details></article><article class="card"><h3>Attack arm</h3><div class="action-grid" id="arm-actions"></div><pre id="arm-status" class="log-output">Refresh to read arm, Gripper, Beacon and Vive Status. </pre></article></div></section>
+<section id="view-nav" role="tabpanel" aria-labelledby="tab-nav" hidden><div class="view-heading"><h2>Low goal and Vive navigation</h2></div><article class="card"><h3>Low-goal teaching / settings / map</h3><p class="muted">Full settings and the last path are on the tool page, served directly by the drive. Keep the robot still for 3 seconds while teaching.</p><div class="link-list"><a href="/s3/goal">Open low-goal settings and map <span>LOCAL TOOL →</span></a><a href="/s3/goal/csv">Export the last low-goal run as CSV <span>S3 DATA →</span></a></div></article><div id="nav-legacy" style="margin-top:16px"></div></section>
+<section id="view-patrol" role="tabpanel" aria-labelledby="tab-patrol" hidden><div class="view-heading"><h2>Autonomous wall patrol</h2><span class="muted">Existing settings and recovery controls are retained</span></div><div id="patrol-legacy"></div></section>
+<section id="view-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden><div class="view-heading"><h2>Diagnostics and recording</h2></div><div class="cards"><article class="card"><h3>Vision, Beacon, settings and logs</h3><div class="link-list"><a href="/s3/beacon">IR Beacon automatic alignment and calibration <span>LOCAL TOOL →</span></a><a href="/s3/auto">Automatic grab settings <span>LOCAL TOOL →</span></a><a href="/s3/log">Grab visualization / CSV / JSON <span>LOCAL TOOL →</span></a><a href="/s3/cam">Camera testing and recording <span>LOCAL TOOL →</span></a></div><p class="muted">Log requests run at most once per second. Use serial logging for faster offline analysis without continuous SP use.</p></article><div id="diagnostics-legacy"></div></div></section>
+<footer class="app-footer"><span>Wi-Fi · MEAM5100-Rover</span><span>192.168.1.117</span><span>Pages served locally / S3 data only</span></footer>
+<div class="stop-dock"><div class="dock-inner"><button id="app-stop" type="button">■ STOP ALL</button><div class="dock-copy"><strong id="app-stop-status" role="status">Always available · Stop drive, automatic tasks, gripper and arm</strong><span>A serial request in progress may delay the response; keep watching the robot. </span></div></div></div>
+<div id="legacy">
+  
+  
+  <p class="instructions">Manual control ready.</p>
+  <section class="s3-panel" id="s3-panel" aria-labelledby="s3-heading">
+    <h2 id="s3-heading">S3 / Top Hat stamina rule</h2>
+    <p id="s3-status" role="status">Waiting for telemetry…</p>
+    <button type="button" id="s3-bypass">Ignore S3 stamina rule</button>
+    <p class="readings-note">Ignoring the rule lets manual driving and wall patrol run even when the S3 says SP 0 / en 0 or is not connected. Turn it back on before checkoff and matches. Resets to "rule enforced" on every reboot.</p>
+  </section>
+  <section class="patrol-panel" aria-labelledby="patrol-heading">
+    <h2 id="patrol-heading">Right-wall patrol</h2>
+    <p class="readings-note">Start parallel to a wall on the right. Default wall distance: 80 mm from the sensor.</p>
+    <p class="readings-note">Front-obstacle turns use live ranging and encoders. No fixed 100 mm side-distance turn lock.</p>
+    <div class="patrol-actions">
+      <button type="button" id="patrol-start">Start Wall Patrol</button>
+      <button type="button" id="patrol-stop">Stop Wall Patrol</button>
+    </div>
+    <p id="patrol-state" role="status">IDLE</p>
+    <p id="patrol-reason" class="readings-note">Patrol stopped.</p>
+    <p class="readings-note">Compact boundary following. After a confirmed middle-sensor edge: rear length plus corner margin (default 100 + 100 = 200 mm). No fixed outward leg or assumed obstacle length.</p>
+    <button id="patrol-recover" type="button">Recover Right-front</button>
+    <p id="patrol-command-result" class="readings-note" role="status">Ready.</p>
+    <p class="readings-note">Recovery: small left pivot with live feedback, then low-speed wall following. Requires clear front and right-middle readings. Stop cancels it.</p>
+    <p id="patrol-right-retry" class="readings-note">Right-front recoveries: 0 / 2.</p>
+    <p id="patrol-heading-detail" class="readings-note">Corner heading / recovery diagnostics: waiting.</p>
+    <p id="patrol-wall-check" class="readings-note">Wall confirmation: waiting.</p>
+    <p id="patrol-stop-sample" class="readings-note">No saved stop sample.</p>
+    <p id="patrol-front-mode" class="readings-note" role="status">Front range mode: waiting.</p>
+    <p id="telemetry-detail" class="readings-note" role="status">Build WP18-VIVE. Waiting for telemetry.</p>
+    <p id="patrol-trigger" class="readings-note">No front-obstacle turn triggered.</p>
+    <p id="patrol-memory" class="readings-note">Live ToF only. Odometry obstacle trigger disabled.</p>
+    <p id="patrol-wheel-stop" class="readings-note">No wheel-motion fault recorded.</p>
+    <p class="readings-note">Runs after one click, including when this page is closed. Stop Wall Patrol, Stop, or manual controls cancel it. No lap-based stop.</p>
+    <details><summary>Patrol settings</summary>
+      <div class="patrol-settings">
+        <label>Wall distance (mm)<input id="patrol-wall" type="number" min="50" max="200" step="1" value="80"></label>
+        <label>Front turn clearance (mm)<input id="patrol-front" type="number" min="70" max="180" step="1" value="100"></label>
+        <label>Speed (mm/s)<input id="patrol-speed" type="number" min="30" max="400" step="1" value="300"></label>
+        <label>PWM limit (%)<input id="patrol-duty" type="number" min="25" max="100" step="1" value="85"></label>
+        <label>Wheel diameter (mm)<input id="patrol-diameter" type="number" min="20" max="200" step="0.1" value="65"></label>
+        <label>Wheel track (mm)<input id="patrol-track" type="number" min="80" max="500" step="0.1" value="205"></label>
+        <label>Counts / wheel revolution<input id="patrol-counts" type="number" min="10" max="100000" step="1" value="740"></label>
+        <label>Right middle to rear (mm)<input id="patrol-tail" type="number" min="0" max="400" step="1" value="100"></label>
+        <label>Rear corner margin (mm)<input id="patrol-margin" type="number" min="20" max="100" step="1" value="100"></label>
+      </div>
+      <p class="readings-note">Defaults use your measured geometry. Front turn clearance is measured from the bumper, after calibration. Three fresh frames confirm an obstacle. Settings apply on the next Start.</p>
+    </details>
+  </section>
+  <section class="vive-panel" aria-labelledby="vive-heading">
+    <h2 id="vive-heading">Vive points (autonomous)</h2>
+    <table class="readings" aria-label="Vive readings">
+      <thead><tr><th scope="col"></th><th scope="col">X</th><th scope="col">Y</th><th scope="col"></th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Left Vive</th><td id="vive-lx">—</td><td id="vive-ly">—</td><td id="vive-lok">—</td></tr>
+        <tr><th scope="row">Right Vive</th><td id="vive-rx">—</td><td id="vive-ry">—</td><td id="vive-rok">—</td></tr>
+        <tr><th scope="row">Car (midpoint)</th><td id="vive-cx"><b>—</b></td><td id="vive-cy"><b>—</b></td><td id="vive-hdg">—</td></tr>
+      </tbody>
+    </table>
+    <p id="vive-pose" role="status">No Vive data yet</p>
+    <p id="vive-raw" class="readings-note">—</p>
+    <div class="vive-grid">
+      <b>#</b><b>X</b><b>Y</b><span></span>
+      <span>1</span><input id="vive-t0x" type="number" min="0" max="20000" step="1"><input id="vive-t0y" type="number" min="0" max="20000" step="1"><button type="button" data-here="0">Here</button>
+      <span>2</span><input id="vive-t1x" type="number" min="0" max="20000" step="1"><input id="vive-t1y" type="number" min="0" max="20000" step="1"><button type="button" data-here="1">Here</button>
+      <span>3</span><input id="vive-t2x" type="number" min="0" max="20000" step="1"><input id="vive-t2y" type="number" min="0" max="20000" step="1"><button type="button" data-here="2">Here</button>
+    </div>
+    <div class="vive-cal">
+      <label>Points to visit (1-3)<input id="vive-n" type="number" min="1" max="3" step="1" value="3"></label>
+      <label>Arrive radius (Vive units)<input id="vive-rad" type="number" min="10" max="1000" step="1" value="80"></label>
+      <label>Speed (counts/s)<input id="vive-spd" type="number" min="250" max="1400" step="10" value="650"></label>
+      <label>PWM limit %<input id="vive-duty" type="number" min="25" max="100" step="1" value="70"></label>
+    </div>
+    <div class="patrol-actions">
+      <button type="button" id="vive-start">Go to Vive points</button>
+      <button type="button" id="vive-stop">Stop</button>
+    </div>
+    <div class="vive-grid">
+      <b>Go to</b><input id="vive-gx" type="number" min="0" max="20000" step="1" placeholder="X"><input id="vive-gy" type="number" min="0" max="20000" step="1" placeholder="Y"><button type="button" id="vive-goto">Go</button>
+    </div>
+    <p class="readings-note">Go to = drive the car's midpoint (between the two Vive sensors) to one coordinate, using the radius / speed / PWM above. Serial Monitor: "g X Y", "s" stop, "p" position.</p>
+    <p id="vive-nav" role="status">IDLE</p>
+    <details>
+      <summary>Vive calibration (do once; saved on the robot)</summary>
+      <p class="readings-note">Heading: put the robot down, press 1, drive STRAIGHT forward 30-60 cm with the joystick, press 2.
+        The turn direction is learned by itself on the first turn (then press Save to keep it).
+        Reference point offset: where the point that must reach the target is, measured from the middle of the two sensors, in Vive units (forward / left). 0 / 0 = the sensor middle.</p>
+      <div class="patrol-actions">
+        <button type="button" id="vive-cal1">1. Record start</button>
+        <button type="button" id="vive-cal2">2. Finish (after driving forward)</button>
+      </div>
+      <div class="vive-cal">
+        <label>Heading offset (deg)<input id="vive-hoff" type="number" min="-180" max="180" step="0.1"></label>
+        <label>Turn sign (+1 / -1)<input id="vive-tsign" type="number" min="-1" max="1" step="2"></label>
+        <label>Ref point forward<input id="vive-rfwd" type="number" min="-1000" max="1000" step="1"></label>
+        <label>Ref point left<input id="vive-rleft" type="number" min="-1000" max="1000" step="1"></label>
+        <label>Swap left/right sensors<input id="vive-swap" type="checkbox"></label>
+        <button type="button" id="vive-savecal">Save calibration</button>
+      </div>
+    </details>
+    <p id="vive-result" class="readings-note" role="status">Ready.</p>
+  </section>
+  <section class="tof-panel" aria-labelledby="tof-heading">
+    <h2 id="tof-heading">ToF distances</h2>
+    <table class="readings" aria-label="Front and right-side ToF distances">
+      <thead><tr><th scope="col">Sensor</th><th scope="col">Raw (mm)</th><th scope="col">Corrected (mm)</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Front (right corner)</th><td id="tof-front-raw">--</td><td class="tof-value" id="tof-front-mm">--</td><td id="tof-front-status">Waiting</td></tr>
+        <tr><th scope="row">Right front</th><td id="tof-right-front-raw">--</td><td class="tof-value" id="tof-right-front-mm">--</td><td id="tof-right-front-status">Waiting</td></tr>
+        <tr><th scope="row">Right middle</th><td id="tof-right-mid-raw">--</td><td class="tof-value" id="tof-right-mid-mm">--</td><td id="tof-right-mid-status">Waiting</td></tr>
+      </tbody>
+    </table>
+    <p class="readings-note">Front clearance (right corner): <strong id="tof-front-clearance">--</strong></p>
+    <p id="tof-front-warning" class="readings-note tof-fault" role="status">Front clearance unavailable.</p>
+    <p id="tof-summary" class="readings-note" role="status">Waiting for sensor readings.</p>
+    <p class="readings-note">Front sensor faces forward from the frontmost right corner. New 50-300 mm calibration applied; installation offset is 0 mm. Corrected front distance equals clearance along its sightline. Other front areas can remain outside sensor coverage.</p>
+  </section>
+  <section class="joystick-panel" aria-label="Drive controls">
+    <p class="instructions">Hold a button or drag the joystick. Release to stop. Left / right turns in place.</p>
+    <div class="controls" role="group" aria-label="Direction buttons and joystick">
+    <button data-motion="forward"><span class="symbol" aria-hidden="true">↑</span><span class="label">Forward</span></button>
+    <button data-motion="left"><span class="symbol" aria-hidden="true">←</span><span class="label">Turn Left</span></button>
+    <div id="joystick" role="group" aria-label="Virtual joystick" aria-describedby="joystick-output">
+      <div id="joystick-thumb"></div>
+    </div>
+    <button data-motion="right"><span class="symbol" aria-hidden="true">→</span><span class="label">Turn Right</span></button>
+    <button data-motion="backward"><span class="symbol" aria-hidden="true">↓</span><span class="label">Reverse</span></button>
+    </div>
+    <p id="joystick-output">Forward: 0% · Turn: 0%</p>
+    <section class="encoder-summary" aria-labelledby="encoder-heading">
+      <h2 id="encoder-heading">Encoder counts</h2>
+      <div class="encoder-counts">
+        <div><span>Left (M1)</span><strong id="m1-count-live">—</strong></div>
+        <div><span>Right (M2)</span><strong id="m2-count-live">—</strong></div>
+      </div>
+      <p id="telemetry-status" class="readings-note">Loading wheel readings…</p>
+    </section>
+    <button type="button" id="stop"><span aria-hidden="true">■</span> Stop</button>
+    <p id="status" role="status">Ready. Press and hold a control to drive.</p>
+    <div class="beacon-drive-box" style="margin-top:.75rem;padding:.65rem;border:1px solid #0f766e;border-radius:.6rem;background:#f0fdfa;text-align:left">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.45rem">
+        <strong style="font-size:.95rem;color:#115e59">IR Beacon Find Beacon automatically</strong>
+        <a href="/s3/beacon" style="font-size:.82rem;color:#0f766e;font-weight:650;text-decoration:none">Beacon calibration / settings →</a>
+      </div>
+      <div style="display:flex;gap:.45rem;flex-wrap:wrap">
+        <button type="button" data-beacon="start" style="flex:2;min-height:2.6rem;border:0;border-radius:.5rem;background:#0f766e;color:#fff;font:650 .9rem system-ui;cursor:pointer">Find Beacon</button>
+        <button type="button" data-beacon="stop" style="flex:1;min-height:2.6rem;border:0;border-radius:.5rem;background:#b91c1c;color:#fff;font:650 .85rem system-ui;cursor:pointer">Stop search</button>
+        <button type="button" data-beacon="status" style="flex:1;min-height:2.6rem;border:1px solid #99f6e4;border-radius:.5rem;background:#fff;color:#115e59;font:650 .85rem system-ui;cursor:pointer">Read Beacon</button>
+      </div>
+      <pre id="beacon-drive-status" style="margin:.45rem 0 0;padding:.45rem .55rem;background:#fff;border:1px solid #ccfbf1;border-radius:.45rem;font-size:.8rem;white-space:pre-wrap;color:#134e4a">Beacon not read yet. Click"Find Beacon"to start alignment in place. </pre>
+    </div>
+  </section>
+  <fieldset class="speed-settings" aria-describedby="speed-hint">
+    <legend>Drive Settings</legend>
+    <div class="speed-fields">
+      <label>Left (M1)
+        <input id="left-speed-setting" type="number" min="200" max="1500" step="1" value="600" required>
+      </label>
+      <label>Right (M2)
+        <input id="right-speed-setting" type="number" min="200" max="1500" step="1" value="600" required>
+      </label>
+      <label>PWM Limit (%)
+        <input id="pwm-limit-setting" type="number" min="25" max="100" step="1" value="85" required>
+      </label>
+    </div>
+    <p id="speed-hint">Wheel speed limits are in counts/s (200–1500). The PWM limit applies to both wheels (25–100). To adjust while driving on a computer, focus a field, hold a drive button, then use the up or down arrow key.</p>
+  </fieldset>
+  <section class="test" aria-labelledby="test-heading">
+    <h2 id="test-heading">4.2.2 Closed-Loop Speed Control</h2>
+    <p class="instructions">Lift the rover and hold a single-wheel button to test one wheel. For the straight-line test, place the rover on the ground and hold Forward.</p>
+    <div class="test-controls" role="group" aria-label="Single-wheel tests">
+      <button type="button" data-motion="test-m1"><span class="label">Test M1 Only</span></button>
+      <button type="button" data-motion="test-m2"><span class="label">Test M2 Only</span></button>
+    </div>
+    <table class="readings" aria-label="Live wheel speed and PWM readings">
+      <thead><tr><th scope="col">Reading</th><th scope="col">Left (M1)</th><th scope="col">Right (M2)</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Target speed (counts/s)</th><td id="m1-target">—</td><td id="m2-target">—</td></tr>
+        <tr><th scope="row">Measured speed (counts/s)</th><td id="m1-speed">—</td><td id="m2-speed">—</td></tr>
+        <tr><th scope="row">Encoder count</th><td id="m1-count">—</td><td id="m2-count">—</td></tr>
+        <tr><th scope="row">Applied PWM (%)</th><td id="m1-duty">—</td><td id="m2-duty">—</td></tr>
+      </tbody>
+    </table>
+    <p class="readings-note">Active PWM limit: <strong id="active-pwm-limit">—</strong></p>
+  </section>
+</div></main>
+<script>
+/* Shared by every local page. One ordinary request at a time, including its body. */
+(() => {
+  const nativeFetch = window.fetch.bind(window);
+  const queue = [];
+  let active = null, stops = 0;
+  const abortError = () => new DOMException('Request cancelled', 'AbortError');
+  function details(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    const p = new URLSearchParams(url.search);
+    if (init.body instanceof URLSearchParams || typeof init.body === 'string') {
+      for (const [k, v] of new URLSearchParams(init.body)) p.set(k, v);
+    }
+    const stop = /\/ui\/stop$/.test(url.pathname) || ['c', 'command', 'action'].some(k => p.get(k) === 'stop');
+    const read = !init.method || init.method === 'GET';
+    const poll = read && /\/(telemetry|status|log)$/.test(url.pathname);
+    return {stop, poll};
+  }
+  function report(message) {
+    const el = document.getElementById('request-feedback');
+    if (el) el.textContent = message;
+  }
+  async function run(job) {
+    const controller = new AbortController();
+    job.controller = controller;
+    const cancel = () => controller.abort();
+    job.init.signal?.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, 14000); // UART's existing total limit is 12 s.
+    try {
+      if (job.init.signal?.aborted) throw abortError();
+      const r = await nativeFetch(job.input, {...job.init, cache: 'no-store', signal: controller.signal});
+      const bytes = await r.arrayBuffer();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${new TextDecoder().decode(bytes).slice(0, 180)}`);
+      job.resolve(new Response(r.status === 204 || r.status === 205 ? null : bytes,
+        {status: r.status, statusText: r.statusText, headers: r.headers}));
+    } catch (e) {
+      if (!job.cancelledByStop) report(e.name === 'AbortError' ? 'Request timed out or was cancelled; vehicle state is unconfirmed. ' : e.message);
+      job.reject(e);
+    } finally {
+      clearTimeout(timer);
+      job.init.signal?.removeEventListener('abort', cancel);
+    }
+  }
+  async function drain() {
+    if (active || stops || !queue.length) return;
+    const job = queue.shift();
+    if (job.init.signal?.aborted) { job.reject(abortError()); drain(); return; }
+    active = job;
+    try { await run(job); } finally { active = null; drain(); }
+  }
+  function cancelPending() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!queue[i].stop) queue.splice(i, 1)[0].reject(abortError());
+    }
+    if (active?.poll) { active.cancelledByStop = true; active.controller?.abort(); }
+  }
+  window.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+    const kind = details(input, init);
+    const job = {input, init, resolve, reject, ...kind};
+    if (document.hidden && kind.poll) { reject(abortError()); return; }
+    if (kind.stop) {
+      cancelPending();
+      // A stop never waits in the browser's ordinary queue. An existing UART
+      // transaction may still occupy the firmware server until it completes.
+      stops++;
+      run(job).finally(() => { stops--; drain(); });
+    } else {
+      if (stops) { reject(abortError()); return; }
+      // Polls are disposable; do not build up stale requests behind a command.
+      if (kind.poll && (active || queue.length)) { reject(abortError()); return; }
+      queue.push(job);
+      drain();
+    }
+  });
+  window.T19Transport = {cancelPending, get busy() { return !!active || stops > 0 || queue.length > 0; }};
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active?.poll) active.controller?.abort(); });
+  window.addEventListener('unhandledrejection', event => { report(event.reason?.message || 'Request failed'); event.preventDefault(); });
+})();
+
+</script><script>window.T19Build={"driveEnforce": 1, "s3Test": 0};</script><script>
+  const session = (document.cookie.match(/(?:^|; )t19_session=(\d+)/) || [,'0'])[1];
+  const statusMessage = document.querySelector("#status");
+  let sequence = 0;
+  let hold = null;
+  let telemetryRequest = 0;
+  let telemetryTimer = null;
+  let telemetryInFlight = false;
+  const joystick = document.querySelector("#joystick");
+  const joystickThumb = document.querySelector("#joystick-thumb");
+  const joystickOutput = document.querySelector("#joystick-output");
+  const joystickAxes = { throttle: "0", steering: "0" };
+  const settingInputs = {
+    left: document.querySelector("#left-speed-setting"),
+    right: document.querySelector("#right-speed-setting"),
+    pwm: document.querySelector("#pwm-limit-setting")
+  };
+  const settings = {};
+  for (const [name, input] of Object.entries(settingInputs)) {
+    settings[name] = input.value;
+    input.addEventListener("input", () => {
+      if (input.validity.valid) settings[name] = String(input.valueAsNumber);
+    });
+    input.addEventListener("change", () => {
+      input.value = settings[name];
+    });
+  }
+
+  async function send(command) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 800);
+    try {
+      const response = await fetch("/drive", {
+        method: "POST",
+        body: new URLSearchParams({ session, seq: String(++sequence), command, ...settings, ...joystickAxes }),
+        keepalive: command === "stop",
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error(await response.text());
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  let patrolRequestPending = false;
+  const patrolStart = document.querySelector("#patrol-start");
+  const patrolStop = document.querySelector("#patrol-stop");
+  const patrolRecover = document.querySelector("#patrol-recover");
+  const patrolState = document.querySelector("#patrol-state");
+  const patrolReason = document.querySelector("#patrol-reason");
+  const patrolInputs = Object.fromEntries(["wall", "front", "speed", "duty", "diameter", "track", "counts", "tail", "margin"].map(
+    key => [key, document.querySelector("#patrol-" + key)]));
+  async function patrolCommand(action) {
+    if (action !== "stop" && patrolRequestPending) return;
+    clearHold();
+    const fields = {};
+    if (action !== "stop") for (const [key, input] of Object.entries(patrolInputs)) {
+      if (!input.checkValidity()) { input.reportValidity(); return; }
+      fields[key] = input.value;
+    }
+    patrolRequestPending = true; patrolStart.disabled = patrolRecover.disabled = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1000);
+    try {
+      const response = await fetch("/patrol", { method: "POST", keepalive: action === "stop",
+        body: new URLSearchParams({ session, seq: String(++sequence), action, ...fields }), signal: controller.signal });
+      if (!response.ok) throw new Error(await response.text());
+      patrolReason.textContent = action === "stop" ? "Stop requested." : "Request accepted. Reading controller state...";
+      document.querySelector("#patrol-command-result").textContent = action === "recover" ?
+        "Recovery accepted: bounded left correction, then patrol resumes." : action + " accepted.";
+    } catch (error) {
+      patrolReason.textContent = "Request failed: " + error.message;
+      document.querySelector("#patrol-command-result").textContent = action + " rejected: " + error.message;
+      if (action === "stop") send("stop").catch(() => {});
+    } finally {
+      clearTimeout(timeout); patrolRequestPending = false; patrolStart.disabled = patrolRecover.disabled = false;
+      /* Snapshot on demand. */
+    }
+  }
+  patrolStart.addEventListener("click", () => patrolCommand("start"));
+  patrolStop.addEventListener("click", () => patrolCommand("stop"));
+  patrolRecover.addEventListener("click", () => patrolCommand("recover"));
+  function showPatrol(value) {
+    patrolState.textContent = value ? value.state : "STATUS UNAVAILABLE";
+    patrolReason.textContent = value ? value.reason : "Reconnect to check patrol state. It may still be running.";
+    if (!value) {
+      document.querySelector("#patrol-front-mode").textContent = "Live sensor status unknown: no telemetry response.";
+      return; // Preserve previous trigger/retry/wheel-fault diagnostics.
+    }
+    document.querySelector("#patrol-trigger").textContent = value && value.triggerRawMm > 0 ?
+      "Last front trigger: Raw " + value.triggerRawMm + " / Corrected " + value.triggerCorrectedMm.toFixed(1) +
+      " / Decision gap " + value.triggerGapMm.toFixed(1) + " mm. Threshold " + value.frontTurnMm +
+      " mm. Source " + value.triggerSource + ". Turn remaining " + value.turnRemainingDeg.toFixed(1) + " deg." : "No front-obstacle turn triggered.";
+    document.querySelector("#patrol-heading-detail").textContent = (value.headingSuspended ? "Suspended heading reference error: " : value.active ? "Heading still to restore: " : "Saved heading reference error: ") +
+      (Number.isFinite(value.alignmentErrorDeg) ? value.alignmentErrorDeg.toFixed(1) : "--") + " deg. Recovery " +
+      (Number.isFinite(value.recoveryAngleDeg) ? value.recoveryAngleDeg.toFixed(1) : "--") + " deg / " +
+      (Number.isFinite(value.recoveryElapsedMs) ? (value.recoveryElapsedMs/1000).toFixed(2) : "--") + " s. Right-front initial / best: " +
+      (Number.isFinite(value.recoveryInitialMm) ? value.recoveryInitialMm.toFixed(1) : "--") + " / " +
+      (Number.isFinite(value.recoveryBestMm) ? value.recoveryBestMm.toFixed(1) : "--") + " mm.";
+    document.querySelector("#patrol-wall-check").textContent =
+      "Stable wall frames: " + (Number.isFinite(value.stableWallFrames) ? value.stableWallFrames : 0) +
+      " / 5. Normal patrol also requires 0.5 s and 40 mm forward travel. Continued clearances: " +
+      (Number.isFinite(value.clearanceRetries) ? value.clearanceRetries : 0) + " / 3 without 80 mm forward progress.";
+    document.querySelector("#patrol-stop-sample").textContent = value.stopRfRaw > 0 ?
+      "Saved stop sample (mm): Front " + value.stopFrontMm + " (raw " + value.stopFrontRaw + "), Right front " + value.stopRfMm +
+      " (raw " + value.stopRfRaw + "), Right middle " + value.stopRmMm + " (raw " + value.stopRmRaw + "). -1 means unavailable." : "No current fault stop sample.";
+    document.querySelector("#patrol-right-retry").textContent = "Right-front recoveries: " +
+      (value && Number.isFinite(value.rightTurnRetries) ? value.rightTurnRetries : 0) + " / 2. Bounded left correction, then live wall-distance control.";
+    document.querySelector("#patrol-front-mode").textContent = !value ? "Front navigation mode unavailable." : value.frontNoEcho ?
+      "FRONT NO ECHO: clearance unknown; limited-speed movement (WP13: up to about 300 mm/s or the set speed; slows near walls)." :
+      "Front valid-range checks active; communication faults still stop patrol.";
+    document.querySelector("#patrol-memory").textContent = "Live ToF only. Odometry obstacle trigger disabled.";
+    document.querySelector("#patrol-wheel-stop").textContent = value && value.motorStopSeen ?
+      "Last wheel-motion fault: " + (value.motorStopWheels === 1 ? "Left M1" : value.motorStopWheels === 2 ? "Right M2" : "M1 + M2") +
+      ". Targets " + value.stopLeftTarget + " / " + value.stopRightTarget + " counts/s; PWM " +
+      value.stopLeftDuty.toFixed(1) + " / " + value.stopRightDuty.toFixed(1) + "%." : "No wheel-motion fault recorded.";
+  }
+
+  function clearHold() {
+    hold = null;
+    joystickAxes.throttle = "0";
+    joystickAxes.steering = "0";
+    joystickThumb.style.transform = "translate(-50%, -50%)";
+    joystickOutput.textContent = "Forward: 0% · Turn: 0%";
+  }
+
+  function stop(message = "Control released.") {
+    clearHold();
+    statusMessage.textContent = message;
+    send("stop").catch(() => {
+      if (!hold) statusMessage.textContent = "Connection lost. Reconnect before driving.";
+    });
+  }
+
+  async function updateHold(press, command) {
+    press.pending = true;
+    try {
+      await send(command);
+    } catch (error) {
+      if (hold === press) stop(error.message || "Stopped. Press and hold a control to resume.");
+    } finally {
+      press.pending = false;
+    }
+  }
+
+  for (const button of document.querySelectorAll("[data-motion]")) {
+    button.addEventListener("pointerdown", event => {
+      if (window.T19Stopping || event.button !== 0 || hold) return;
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      hold = { pointerId: event.pointerId, pending: false };
+      statusMessage.textContent = button.querySelector(".label").textContent;
+      updateHold(hold, button.dataset.motion);
+    });
+    for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      button.addEventListener(eventName, event => {
+        if (hold && hold.pointerId === event.pointerId) stop();
+      });
+    }
+    button.addEventListener("contextmenu", event => event.preventDefault());
+  }
+
+  function moveJoystick(event) {
+    const bounds = joystick.getBoundingClientRect();
+    const radius = (bounds.width - joystickThumb.offsetWidth) / 2 - 2;
+    let x = (event.clientX - bounds.left - bounds.width / 2) / radius;
+    let y = (bounds.top + bounds.height / 2 - event.clientY) / radius;
+    const distance = Math.hypot(x, y);
+    if (distance > 1) { x /= distance; y /= distance; }
+    joystickThumb.style.transform = "translate(-50%, -50%) translate(" + x * radius + "px," + -y * radius + "px)";
+    const scale = distance < 0.12 ? 0 : 1000;
+    joystickAxes.throttle = String(Math.round(y * scale));
+    joystickAxes.steering = String(Math.round(x * scale));
+    joystickOutput.textContent = "Forward: " + Math.round(Number(joystickAxes.throttle) / 10) +
+                                 "% · Turn: " + Math.round(Number(joystickAxes.steering) / 10) + "%";
+  }
+
+  joystick.addEventListener("pointerdown", event => {
+    if (window.T19Stopping || event.button !== 0 || hold) return;
+    event.preventDefault();
+    joystick.setPointerCapture(event.pointerId);
+    hold = { pointerId: event.pointerId, pending: false, joystick: true };
+    moveJoystick(event);
+    statusMessage.textContent = "Joystick control";
+    updateHold(hold, "joystick");
+  });
+  joystick.addEventListener("pointermove", event => {
+    if (hold && hold.joystick && hold.pointerId === event.pointerId) moveJoystick(event);
+  });
+  for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    joystick.addEventListener(eventName, event => {
+      if (hold && hold.joystick && hold.pointerId === event.pointerId) stop("Joystick released.");
+    });
+  }
+  joystick.addEventListener("contextmenu", event => event.preventDefault());
+
+  document.querySelector("#stop").addEventListener("click", () => stop("Stop pressed."));
+  window.addEventListener("blur", () => { if (hold) stop(); });
+  window.addEventListener("pagehide", () => { if (hold) stop(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && hold) stop();
+  });
+  setInterval(() => {
+    if (hold && !hold.pending) updateHold(hold, "keep");
+  }, 250);
+
+  const telemetryStatus = document.querySelector("#telemetry-status");
+  const activePwmLimit = document.querySelector("#active-pwm-limit");
+  const wheelReadouts = ["m1", "m2"].map(id => ({
+    target: document.querySelector("#" + id + "-target"),
+    speed: document.querySelector("#" + id + "-speed"),
+    count: document.querySelector("#" + id + "-count"),
+    liveCount: document.querySelector("#" + id + "-count-live"),
+    duty: document.querySelector("#" + id + "-duty")
+  }));
+
+  function showWheel(cells, wheel) {
+    cells.target.textContent = wheel ? wheel.target.toFixed(0) : "—";
+    cells.speed.textContent = wheel && wheel.target > 0 ? wheel.speed.toFixed(0) : "—";
+    cells.count.textContent = wheel ? String(wheel.count) : "—";
+    cells.liveCount.textContent = cells.count.textContent;
+    cells.duty.textContent = wheel ? wheel.duty.toFixed(1) + "%" : "—";
+  }
+
+  const tofSummary = document.querySelector("#tof-summary");
+  const tofReadouts = [
+    ["FRONT", "front"], ["RIGHT_FRONT", "right-front"], ["RIGHT_MID", "right-mid"]
+  ].map(([name, id]) => ({
+    name, raw: document.querySelector("#tof-" + id + "-raw"), mm: document.querySelector("#tof-" + id + "-mm"),
+    status: document.querySelector("#tof-" + id + "-status")
+  }));
+
+  function showTof(sensors) {
+    let available = 0;
+    for (const cells of tofReadouts) {
+      const sensor = Array.isArray(sensors) ? sensors.find(item => item && item.name === cells.name) : null;
+      const valid = Boolean(sensor && sensor.valid === true && sensor.status === "OK" &&
+        Number.isFinite(sensor.mm) && sensor.mm > 0 && Number.isFinite(sensor.ageMs) && sensor.ageMs < 500);
+      cells.raw.textContent = sensor && Number.isFinite(sensor.rawMm) &&
+        Number.isFinite(sensor.ageMs) && sensor.ageMs < 500 ? String(sensor.rawMm) : "--";
+      cells.mm.textContent = valid ? String(Math.round(sensor.mm)) : "--";
+      cells.mm.className = "tof-value " + (valid ? "tof-ok" : "tof-fault");
+      cells.status.textContent = !sensor ? "Unavailable" : valid ? (sensor.calibratedRange ? "OK" : "OK / outside calibration span") :
+        sensor.status === "OK" ? "STALE" : sensor.status === "NO_VALID_RANGE" ?
+        (sensor.noEcho === true ? "NO ECHO / unknown distance" : "NO_VALID_RANGE (device " + sensor.deviceStatus + ")") : sensor.status;
+      if (valid) ++available;
+      if (cells.name === "FRONT") {
+        const clearance = document.querySelector("#tof-front-clearance");
+        const warning = document.querySelector("#tof-front-warning");
+        const known = valid && Number.isFinite(sensor.clearanceMm);
+        clearance.textContent = known ? (sensor.clearanceMm <= 0 ? "At / beyond limit" :
+          "Approx. " + Math.round(sensor.clearanceMm) + " mm") : "--";
+        const noEcho = sensor && sensor.noEcho === true && Number.isFinite(sensor.ageMs) && sensor.ageMs < 500;
+        warning.textContent = !known ? (noEcho ? "No valid front echo. Clearance unknown; patrol may move at limited speed." :
+          "Front clearance unavailable.") : sensor.clearanceMm <= 0 ?
+          "Front bumper at / beyond the approximate wall-contact limit." : sensor.nearFrontLimit ?
+          "Near front bumper limit (20 mm or less)." : "Front bumper clearance is approximate.";
+      }
+    }
+    tofSummary.textContent = !Array.isArray(sensors) ? "Sensor readings unavailable." :
+      available + "/3 sensors reporting distances. Snapshot; refresh on demand.";
+  }
+
+  // [S3BYPASS]
+  const s3Panel = document.querySelector("#s3-panel");
+  const s3Status = document.querySelector("#s3-status");
+  const s3Button = document.querySelector("#s3-bypass");
+  let s3BypassOn = false;
+  function showS3(s3) {
+    if (!s3) { s3Status.textContent = "S3 status unknown (no telemetry)."; return; }
+    s3BypassOn = !!s3.bypass;
+    s3Panel.classList.toggle("bypass", s3BypassOn);
+    s3Button.textContent = s3BypassOn ? "Enforce S3 stamina rule again" : "Ignore S3 stamina rule";
+    const link = s3.alive ? "S3 link OK, SP " + s3.sp + ", en " + (s3.en ? 1 : 0) : "S3 link: no data";
+    s3Status.textContent = (s3BypassOn ? "RULE IGNORED: motion always allowed. " :
+      (s3.allowed ? "Rule enforced: motion allowed. " : "Rule enforced: LOCKED (send a new command after unlock). ")) + link;
+  }
+  s3Button.addEventListener("click", async () => {
+    const want = !s3BypassOn;
+    s3Button.disabled = true;
+    try {
+      const response = await fetch("/s3bypass", { method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "on=" + (want ? 1 : 0) });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      showS3(await response.json());
+    } catch (error) {
+      s3Status.textContent = "Switch request failed: " + (error && error.message ? error.message : String(error));
+    } finally { s3Button.disabled = false; }
+  });
+
+  // [VIVE]
+  const vq = id => document.querySelector("#vive-" + id);
+  let viveFilled = false, vivePending = false;
+  function showVive(v) {
+    if (!v) { vq("pose").textContent = "Vive: no telemetry"; return; }
+    const age = v.age < 0 ? "no VV frame from the S3 yet" : "frame age " + v.age + " ms";
+    vq("pose").textContent = v.ok ? "Position (" + v.x.toFixed(0) + ", " + v.y.toFixed(0) + ")  heading " + v.hdg.toFixed(1) +
+      "°  sep " + v.sep.toFixed(0) + " (≈" + v.upmm.toFixed(2) + " units/mm)" : "Position unknown: " + (v.age < 0 || v.age > 500 ? age : (!v.lok && !v.rok ? "no sensor receiving" :
+      !v.lok ? "LEFT sensor not receiving" : !v.rok ? "RIGHT sensor not receiving" : "sensors too close"));
+    // [VIVE2] table: left, right, car midpoint
+    vq("lx").textContent = v.lx || "—"; vq("ly").textContent = v.ly || "—"; vq("lok").textContent = v.lok ? "ok" : "no signal";
+    vq("rx").textContent = v.rx || "—"; vq("ry").textContent = v.ry || "—"; vq("rok").textContent = v.rok ? "ok" : "no signal";
+    vq("cx").textContent = v.ok ? v.x.toFixed(0) : "—"; vq("cy").textContent = v.ok ? v.y.toFixed(0) : "—";
+    vq("hdg").textContent = v.ok ? "hdg " + v.hdg.toFixed(1) + "°" : "—";
+    const radBox = vq("rad");
+    const radCm = v.ok && v.upmm > 0 && radBox.value ? " | arrive radius " + radBox.value + " units ≈ " + (radBox.value / v.upmm / 10).toFixed(1) +
+      " cm; 9 cm ≈ " + (90 * v.upmm).toFixed(0) + " units" : "";
+    vq("raw").textContent = age + ", " + v.frames + " frames" + radCm;
+    const n = v.nav;
+    vq("nav").textContent = n.state + (n.state === "IDLE" ? "" : "  point " + Math.min(n.index + 1, n.count) + "/" + n.count +
+      "  dist " + n.dist.toFixed(0) + "  angle err " + n.err.toFixed(0) + "°") + " — " + n.reason + (n.flipped ? " (turn sign learned)" : "");
+    if (!viveFilled) {        // first telemetry: fill the boxes with what the robot has saved
+      viveFilled = true;
+      for (let i = 0; i < 6; i++) { const box = vq("t" + (i >> 1) + (i & 1 ? "y" : "x")); if (v.cfg.t[i] > 0) box.value = v.cfg.t[i]; }
+      vq("rad").value = v.cfg.rad; vq("spd").value = v.cfg.spd;
+      vq("hoff").value = v.cal.hoff; vq("tsign").value = v.cal.tsign; vq("rfwd").value = v.cal.rfwd;
+      vq("rleft").value = v.cal.rleft; vq("swap").checked = v.cal.swap;
+    }
+    if (n.flipped) vq("tsign").value = v.cal.tsign;
+  }
+  async function viveCommand(action, fields = {}) {
+    if (vivePending && action !== "stop") return null;
+    if (action !== "stop") clearHold();
+    vivePending = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1200);
+    try {
+      const response = await fetch("/vive", { method: "POST", keepalive: action === "stop",
+        body: new URLSearchParams({ session, seq: String(++sequence), action, ...fields }), signal: controller.signal });
+      const text = await response.text();
+      if (!response.ok) throw new Error(text || ("HTTP " + response.status));
+      vq("result").textContent = action + ": " + (text || "accepted");
+      return text;
+    } catch (error) {
+      vq("result").textContent = action + " failed: " + (error && error.message ? error.message : String(error));
+      if (action === "stop") send("stop").catch(() => {});
+      return null;
+    } finally { clearTimeout(timeout); vivePending = false; /* Refresh on explicit request or the dashboard timer. */ }
+  }
+  vq("start").addEventListener("click", () => {
+    const fields = {};
+    for (const k of ["n", "rad", "spd", "duty", "t0x", "t0y", "t1x", "t1y", "t2x", "t2y"]) {
+      const box = vq(k);
+      if (!box.checkValidity()) { box.reportValidity(); return; }
+      fields[k] = box.value;
+    }
+    viveCommand("start", fields);
+  });
+  vq("stop").addEventListener("click", () => viveCommand("stop"));
+  vq("goto").addEventListener("click", () => {       // [VIVE2]
+    const fields = {};
+    for (const k of ["gx", "gy", "rad", "spd", "duty"]) {
+      const box = vq(k);
+      if (!box.value || !box.checkValidity()) { box.reportValidity(); return; }
+      fields[k] = box.value;
+    }
+    viveCommand("goto", fields);
+  });
+  vq("cal1").addEventListener("click", () => viveCommand("cal1"));
+  vq("cal2").addEventListener("click", async () => {
+    const text = await viveCommand("cal2");
+    const m = text && text.match(/= (-?[0-9.]+) deg/);
+    if (m) vq("hoff").value = m[1];
+  });
+  vq("savecal").addEventListener("click", () => viveCommand("savecal", { hoff: vq("hoff").value || "0",
+    tsign: vq("tsign").value || "1", rfwd: vq("rfwd").value || "0", rleft: vq("rleft").value || "0", swap: vq("swap").checked ? "1" : "0" }));
+  for (const b of document.querySelectorAll("[data-here]")) b.addEventListener("click", async () => {
+    const i = b.dataset.here;
+    const text = await viveCommand("here", { i });
+    if (!text) return;
+    try { const p = JSON.parse(text); vq("t" + i + "x").value = p.x; vq("t" + i + "y").value = p.y;
+      vq("result").textContent = "Point " + (+i + 1) + " set to the current position (" + p.x + ", " + p.y + ")."; } catch (e) {}
+  });
+
+  let lastTelemetrySummary = "No successful update yet";
+  let lastTelemetryUptime = null;
+  async function refreshTelemetry() {
+    if (telemetryInFlight || document.hidden) return;
+    telemetryInFlight = true;
+    const request = ++telemetryRequest;
+    clearTimeout(telemetryTimer);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1800);
+    let stage = "request";
+    try {
+      const response = await fetch("/telemetry", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("HTTP " + response.status + ": " + (await response.text()).slice(0, 160));
+      stage = "JSON";
+      const readings = await response.json();
+      if (!readings || !Array.isArray(readings.tof) || !readings.patrol || !readings.m1 || !readings.m2)
+        throw new Error("Incomplete telemetry response");
+      if (request !== telemetryRequest) return;
+      stage = "page rendering";
+      window.T19OnTelemetry?.(readings);
+      showWheel(wheelReadouts[0], readings.m1);
+      showWheel(wheelReadouts[1], readings.m2);
+      showTof(readings.tof);
+      showPatrol(readings.patrol);
+      showS3(readings.s3);
+      showVive(readings.vive);   // [VIVE]
+      activePwmLimit.textContent = readings.pwmLimit > 0 ? readings.pwmLimit + "%" : "Idle";
+      const hasUptime = Number.isFinite(readings.uptimeMs);
+      const reset = hasUptime && lastTelemetryUptime !== null && readings.uptimeMs < lastTelemetryUptime;
+      const uptime = hasUptime ? " / uptime " + (readings.uptimeMs / 1000).toFixed(1) + " s" : "";
+      lastTelemetrySummary = readings.patrol.state + ": " + readings.patrol.reason + uptime;
+      if (hasUptime) lastTelemetryUptime = readings.uptimeMs;
+      document.querySelector("#telemetry-detail").textContent = (readings.build || "Unknown build") + uptime +
+        (reset ? ". Controller restart detected." : ". Telemetry connected; sensor statuses shown below.");
+      telemetryStatus.textContent = "Live readings";
+    } catch (error) {
+      if (request !== telemetryRequest) return;
+      const detail = error && error.name === "AbortError" ? "Request timed out after 1800 ms" :
+        stage + ": " + (error && error.message ? error.message : String(error));
+      for (const cells of wheelReadouts) showWheel(cells, null);
+      showTof(null);
+      for (const cells of tofReadouts) cells.status.textContent = "TELEMETRY UNAVAILABLE";
+      showPatrol(null);
+      showS3(null);
+      showVive(null);   // [VIVE]
+      patrolReason.textContent = "Telemetry error - " + detail + ". Vehicle state is unknown; use Stop to request a stop.";
+      document.querySelector("#telemetry-detail").textContent = "Last received (historical): " + lastTelemetrySummary +
+        ". No current sensor data; this does not identify a range-limit fault.";
+      activePwmLimit.textContent = "--";
+      telemetryStatus.textContent = detail;
+    } finally {
+      clearTimeout(timeout);
+      telemetryInFlight = false;
+    }
+  }
+
+  /* Refresh on explicit request or the dashboard timer. */
+window.T19Drive = {send, stop, clearHold, refresh: refreshTelemetry, get holding(){return !!hold;}};
+</script><script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let tab = 'match', timer, updated = 0, stopping = false, generation = 0, polling = false;
+  document.addEventListener('click', e => {
+    if (stopping && e.target.closest('button')?.id !== 'app-stop') { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  function move(selector, destination) { const el = document.querySelector('#legacy ' + selector); if (el) $(destination).append(el); }
+  move('.joystick-panel', 'drive-primary'); move('.speed-settings', 'drive-primary');
+  move('.tof-panel', 'drive-secondary'); move('.test', 'drive-secondary');
+  move('.vive-panel', 'nav-legacy'); move('.patrol-panel', 'patrol-legacy'); move('.s3-panel', 'diagnostics-legacy');
+  function select(name) {
+    if (!document.querySelector(`[data-tab="${name}"]`)) name = 'match';
+    if (window.T19Drive?.holding) window.T19Drive.stop('Switching sections, stopping manual driving. ');
+    tab = name;
+    for (const b of document.querySelectorAll('[data-tab]')) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); b.tabIndex = b.dataset.tab === tab ? 0 : -1; }
+    for (const p of document.querySelectorAll('[role=tabpanel]')) p.hidden = p.id !== 'view-' + tab;
+    clearTimeout(timer); schedule();
+  }
+  for (const b of document.querySelectorAll('[data-tab]')) {
+    b.addEventListener('click', () => { location.hash = b.dataset.tab; select(b.dataset.tab); });
+    b.addEventListener('keydown', e => {
+      const all = [...document.querySelectorAll('[data-tab]')], index = all.indexOf(b);
+      let n = e.key === 'ArrowRight' ? (index + 1) % all.length : e.key === 'ArrowLeft' ? (index + all.length - 1) % all.length : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+      if (n >= 0) { e.preventDefault(); all[n].click(); all[n].focus(); }
+    });
+  }
+  window.addEventListener('hashchange', () => select(location.hash.slice(1)));
+  const grips = [['home','Home / Open and lower'],['grab_lift','Grab and lift'],['open','Open and lower'],['close','Close jaw'],['lift','Lift'],['ld','Lower'],['lu','Raise'],['jo','Open jaw only'],['jc','Close jaw only'],['stop','Stop gripper']];
+  const fine = [['jplus','Jaw +'],['jminus','Jaw −'],['lplus','Lift +'],['lminus','Lift −'],['fast','Toggle adjustment speed']];
+  const saved = [['so','Save open position'],['sc','Save closed position'],['sd','Save lowered position'],['su','Save raised position']];
+  function buttons(items, target, kind) {
+    for (const [command, label] of items) {
+      const b = document.createElement('button'); b.textContent = label; b.type = 'button';
+      if (command === 'stop') b.className = 'danger';
+      b.addEventListener('click', () => action(b, `/s3/${kind}?c=${command}`, 'arm'));
+      $(target).append(b);
+    }
+  }
+  buttons(grips,'grip-main','gripper'); buttons(fine,'grip-fine','gripper'); buttons(saved,'grip-save','gripper');
+  buttons([['swipe1','Swipe 1 times'],['swipe3','Swipe 3 times'],['out','Extend'],['in','Retract'],['plus','Angle +5°'],['minus','Angle −5°']], 'arm-actions','arm');
+  function stamp() { updated = Date.now(); $('app-age').textContent = 'Just now'; }
+  function showArm(s) {
+    const b = s.beacon || {};
+    const bTxt = b.stale ? 'Stale' : `${b.freq} / ${b.goal || '-'} | L=${b.lpp} R=${b.rpp} err=${Number(b.err||0).toFixed(2)}${b.clipped ? ' [Clipped]' : ''}${b.conflict ? ' [Conflict]' : ''}`;
+    $('arm-status').textContent = `SP ${s.sp} | ${s.allowed ? 'Motion allowed' : 'Motion locked'}\nArm ${s.arm.state}: ${s.arm.now} → ${s.arm.target}\nGripper ${s.grip.state} | ${s.grip.note}\nBeacon ${bTxt}\nVive ${s.vive.both ? 'Both receivers valid' : 'Incomplete signal'}`;
+  }
+  function showBeacon(j) {
+    const txt = `${j.result} (${j.mode}): ${j.note}\nBeacon ${j.freq} | L=${j.L} R=${j.R} | err=${j.err} | yaw=${j.yawDeg}°${j.Lclip ? ' Lclip' : ''}${j.Rclip ? ' Rclip' : ''}${j.dc ? ' DC-CLIP' : ''}${j.conflict ? ' CONFLICT' : ''}${j.valid ? '' : ' NO-ADC'}`;
+    if ($('beacon-drive-status')) $('beacon-drive-status').textContent = txt;
+    if (tab === 'match') $('app-task').textContent = 'Beacon: ' + txt;
+  }
+  function showTask(s) {
+    $('app-sp').textContent = String(s.sp);
+    $('app-sp').classList.toggle('bad', s.sp === 0);
+    $('app-mode').textContent = s.goal;
+    $('app-task').textContent = `Low goal ${s.goal}: ${s.note}\nAutomatic grab ${s.auto}: ${s.autoNote}\nSP ${s.sp} | ${s.allowed ? 'Motion allowed' : 'Motion locked'} | S3 ${s.test ? 'Bench mode / Top Hat ignored' : 'Top Hat interlock enabled'}`;
+    if (s.test) $('bench-banner').hidden = false;
+  }
+  async function action(button, url, mode) {
+    if (stopping) return;
+    const gen = generation;
+    const originals = [...document.querySelectorAll('[data-goal],[data-auto],[data-beacon],#grip-main button,#grip-fine button,#grip-save button,#arm-actions button')];
+    originals.forEach(b => b.disabled = true);
+    const label = button.textContent; button.textContent = 'Sending…'; $('request-feedback').textContent = 'Request sent, waiting for robot acknowledgement…';
+    try {
+      const r = await fetch(url), s = await r.json();
+      if (gen !== generation) return;
+      if (mode === 'arm') showArm(s);
+      else if (mode === 'beacon') showBeacon(s);
+      else if (s.mode) { $('app-mode').textContent = s.mode; $('app-task').textContent = `${s.mode}: ${s.note}\n${s.result}`; }
+      else showTask(s);
+      $('request-feedback').textContent = 'Reply received. Check the task status; a reply does not mean the action is complete. '; stamp();
+    } catch (e) { if (gen === generation) $('request-feedback').textContent = 'Action unconfirmed: ' + e.message; }
+    finally { button.textContent = label; originals.forEach(b => b.disabled = false); }
+  }
+  for (const b of document.querySelectorAll('[data-goal]')) b.addEventListener('click', () => action(b, `/s3/goal/cmd?c=${b.dataset.goal}&g=${b.dataset.g}`, 'goal'));
+  for (const b of document.querySelectorAll('[data-auto]')) b.addEventListener('click', () => action(b, '/s3/ui/auto?c=' + b.dataset.auto, 'task'));
+  for (const b of document.querySelectorAll('[data-beacon]')) b.addEventListener('click', () => { if (b.dataset.beacon === 'start' && window.T19Drive?.holding) window.T19Drive.stop('Starting search for Beacon'); action(b, '/s3/beacon/cmd?c=' + b.dataset.beacon, 'beacon'); });
+  async function refresh() {
+    clearTimeout(timer);
+    if (polling || document.hidden || stopping || window.T19Drive.holding || window.T19Transport.busy) { schedule(); return; }
+    polling = true; $('app-refresh').disabled = true;
+    try {
+      if (['drive','nav','patrol','diagnostics'].includes(tab)) await window.T19Drive.refresh();
+      else { const s = await (await fetch(tab === 'arm' ? '/s3/telemetry' : '/s3/ui/status')).json(); if (tab === 'arm') showArm(s); else showTask(s); stamp(); }
+    } catch (e) { if (!stopping) $('request-feedback').textContent = 'Refresh failed: ' + e.message; }
+    finally { polling = false; $('app-refresh').disabled = false; schedule(); }
+  }
+  function schedule() { clearTimeout(timer); if ($('app-live').checked && !document.hidden) timer = setTimeout(refresh, Math.max(1000, Number($('app-period').value))); }
+  $('app-refresh').addEventListener('click', refresh);
+  $('app-live').addEventListener('change', schedule); $('app-period').addEventListener('change', schedule);
+  document.addEventListener('visibilitychange', () => { clearTimeout(timer); if (!document.hidden) schedule(); });
+  window.T19OnTelemetry = s => {
+    $('app-sp').textContent = s.s3?.alive ? String(s.s3.sp) : 'Unknown';
+    $('app-sp').classList.toggle('bad', !!s.s3?.alive && s.s3.sp === 0);
+    $('app-link').textContent = s.s3?.alive ? 'Connected' : 'Disconnected';
+    $('app-link').classList.toggle('bad', !s.s3?.alive);
+    $('bench-banner').hidden = !!(window.T19Build?.driveEnforce && !window.T19Build?.s3Test && !s.s3?.bypass);
+    stamp();
+  };
+  $('app-stop').addEventListener('click', async () => {
+    if (stopping) return;
+    stopping = true; window.T19Stopping = true; generation++; $('app-live').checked = false; clearTimeout(timer);
+    window.T19Drive.clearHold(); window.T19Transport.cancelPending();
+    $('app-stop-status').textContent = 'STOP sent, awaiting acknowledgement…';
+    // Direct drive stop first. Still try the S3 stop even if the drive request fails.
+    const errors = [];
+    try { await window.T19Drive.send('stop'); } catch (e) { errors.push('Drive: ' + e.message); }
+    try { await (await fetch('/s3/ui/stop')).json(); } catch (e) { errors.push('S3: ' + e.message); }
+    $('app-stop-status').textContent = errors.length ? 'Stop not fully confirmed!' + errors.join('; ') : 'Drive + S3 STOP Confirmed';
+    $('request-feedback').textContent = errors.length ? 'Stop not fully confirmed, Keep watching the robot. ' : 'Drive + S3 STOP Confirmed. ';
+    stopping = false; window.T19Stopping = false;
+  });
+  setInterval(() => { if (updated) $('app-age').textContent = Math.floor((Date.now()-updated)/1000) + ' s ago'; },1000); // local clock only, no HTTP
+  $('bench-banner').textContent = 'Bench mode: Top Hat interlocks are not fully enabled. Rebuild both boards with interlocks enabled before evaluation, and disable bypass. ';
+  const config = document.createElement('p'); config.className = 'muted';
+  config.textContent = `Build configuration: Drive S3LINK_ENFORCE=${window.T19Build.driveEnforce}, S3 TEST_WITHOUT_TOPHAT=${window.T19Build.s3Test}. Evaluation settings must be 1 / 0. `;
+  $('diagnostics-legacy').append(config);
+  select(location.hash.slice(1));
+  window.T19Drive.refresh(); // one initial local snapshot; no automatic polling
+})();
+
+</script>
+</html>

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Integrated v1.2 — Front Creep &amp; Recorder</title>
+<style>
+  body{font:16px system-ui,sans-serif;max-width:740px;margin:18px auto;padding:14px;background:#101822;color:#eef4fa}
+  h1{font-size:1.35rem;margin:0 0 8px} h2{font-size:1.08rem;margin:16px 0 8px;color:#8bd7ff}
+  button,a{font:inherit;margin:4px;padding:10px 14px;border-radius:9px;border:1px solid #3c4f66;background:#1f2c3d;color:#eef4fa;cursor:pointer}
+  button.primary{background:#1b7f4b;border-color:#28a865;font-weight:650}
+  button#stop{background:#dc303d;border-color:#f25c66;color:#fff;font-weight:650}
+  a{display:inline-block;text-decoration:none;color:#8bd7ff}
+  a.rec{background:#2a3560;border-color:#5b73d6;color:#dbe4ff;font-weight:650}
+  pre{white-space:pre-wrap;background:#1c2635;padding:13px;border-radius:10px;border:1px solid #2e3e54;font-size:13.5px;line-height:1.45}
+  .warn{color:#ffd078;margin:6px 0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;background:#1a2330;padding:12px;border-radius:10px;border:1px solid #2e3e54}
+  .grid label{display:flex;flex-direction:column;font-size:13px;color:#b8c7d9}
+  .grid input,.grid select{margin-top:4px;padding:7px;border-radius:6px;border:1px solid #41556e;background:#0f1620;color:#fff;font:15px monospace}
+</style><div style="position:sticky;top:0;z-index:20;background:#183a3b;padding:8px;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<a href="/" style="color:white;margin:0;padding:6px">← T19 Console</a>
+<button onclick="T19ToolStop()" style="background:#a8332b;color:white;margin:0;padding:8px 20px;border:0;border-radius:6px">■ STOP S3</button>
+<span id="request-feedback" role="status" style="color:#ffe1ad;font-size:12px">Refresh on demand by default; Paused in background. ALL STOP Return to the console. </span></div><script>
+/* Shared by every local page. One ordinary request at a time, including its body. */
+(() => {
+  if (window.parent !== window && window.parent.T19Transport) { window.T19Transport = window.parent.T19Transport; return; }
+  const nativeFetch = window.fetch.bind(window);
+  const queue = [];
+  let active = null, stops = 0;
+  const abortError = () => new DOMException('Request cancelled', 'AbortError');
+  function details(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    const p = new URLSearchParams(url.search);
+    if (init.body instanceof URLSearchParams || typeof init.body === 'string') {
+      for (const [k, v] of new URLSearchParams(init.body)) p.set(k, v);
+    }
+    const stop = /\/ui\/stop$/.test(url.pathname) || ['c', 'command', 'action'].some(k => p.get(k) === 'stop');
+    const read = !init.method || init.method === 'GET';
+    const poll = read && /\/(telemetry|status|log)$/.test(url.pathname);
+    return {stop, poll};
+  }
+  function report(message) {
+    const el = document.getElementById('request-feedback');
+    if (el) el.textContent = message;
+  }
+  async function run(job) {
+    const controller = new AbortController();
+    job.controller = controller;
+    const cancel = () => controller.abort();
+    job.init.signal?.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, 14000); // UART's existing total limit is 12 s.
+    try {
+      if (job.init.signal?.aborted) throw abortError();
+      const r = await nativeFetch(job.input, {...job.init, cache: 'no-store', signal: controller.signal});
+      const bytes = await r.arrayBuffer();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${new TextDecoder().decode(bytes).slice(0, 180)}`);
+      job.resolve(new Response(r.status === 204 || r.status === 205 ? null : bytes,
+        {status: r.status, statusText: r.statusText, headers: r.headers}));
+    } catch (e) {
+      if (!job.cancelledByStop) report(e.name === 'AbortError' ? 'Request timed out or was cancelled; vehicle state is unconfirmed. ' : e.message);
+      job.reject(e);
+    } finally {
+      clearTimeout(timer);
+      job.init.signal?.removeEventListener('abort', cancel);
+    }
+  }
+  async function drain() {
+    if (active || stops || !queue.length) return;
+    const job = queue.shift();
+    if (job.init.signal?.aborted) { job.reject(abortError()); drain(); return; }
+    active = job;
+    try { await run(job); } finally { active = null; drain(); }
+  }
+  function cancelPending() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!queue[i].stop) queue.splice(i, 1)[0].reject(abortError());
+    }
+    if (active?.poll) { active.cancelledByStop = true; active.controller?.abort(); }
+  }
+  window.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+    const kind = details(input, init);
+    const job = {input, init, resolve, reject, ...kind};
+    if (document.hidden && kind.poll) { reject(abortError()); return; }
+    if (kind.stop) {
+      cancelPending();
+      // A stop never waits in the browser's ordinary queue. An existing UART
+      // transaction may still occupy the firmware server until it completes.
+      stops++;
+      run(job).finally(() => { stops--; drain(); });
+    } else {
+      if (stops) { reject(abortError()); return; }
+      // Polls are disposable; do not build up stale requests behind a command.
+      if (kind.poll && (active || queue.length)) { reject(abortError()); return; }
+      queue.push(job);
+      drain();
+    }
+  });
+  window.T19Transport = {cancelPending, get busy() { return !!active || stops > 0 || queue.length > 0; }};
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active?.poll) active.controller?.abort(); });
+  window.addEventListener('unhandledrejection', event => { report(event.reason?.message || 'Request failed'); event.preventDefault(); });
+})();
+
+</script><script>async function T19ToolStop(){
+document.getElementById('request-feedback').textContent='STOP S3 sent, awaiting acknowledgement…';
+try{await fetch('/s3/ui/stop');document.getElementById('request-feedback').textContent='S3 STOP Confirmed'}catch(e){document.getElementById('request-feedback').textContent='Stop unconfirmed: '+e.message}}
+</script>
+<h1>Integrated v1.2 — Front-Creep Pickup (No Blind Scan)</h1>
+<div>
+  <a href="/s3">← Manual Controls</a>
+  <a class="rec" href="/s3/log">📊 Open Live Visualizer &amp; Data Recorder (/log)</a>
+  <a class="rec" href="/s3/cam">📷 Camera Test Recorder (/cam)</a>
+</div>
+<p class="warn"></p>
+<div>
+  <button class="primary" onclick="cmd('start')">Start Auto Pickup</button>
+  <button id="stop" onclick="cmd('stop')">STOP</button>
+  <button onclick="refresh()">Refresh Status (1 SP)</button>
+</div>
+<pre id="status">Loading...</pre>
+
+<h2>Runtime Vision Tuning (1 click = 1 SP, no reflash needed)</h2>
+<div class="grid">
+  <label>Scan Mode
+    <select id="scan"><option value="0" >0: Front-Only Creep</option><option value="1" >1: Rotate Scan</option></select>
+  </label>
+  <label>Center X (px)<input id="cx" type="number" value=""></label>
+  <label>Straight Tol (±px)<input id="atol" type="number" value=""></label>
+  <label>Pivot Tol (±px)<input id="ptol" type="number" value=""></label>
+  <label>Grab Fill Width (%)<input id="fw" type="number" value=""></label>
+  <label>Grab Fill Height (%)<input id="fh" type="number" value=""></label>
+  <label>Min Bottom Y (0-240)<input id="bot" type="number" value=""></label>
+  <label>Ignore Above Y (center, 0=off)<input id="topy" type="number" value=""></label>
+  <label>Lost→Grab frames (0=off)<input id="lgf" type="number" value=""></label>
+  <label>Min Score (0-100)<input id="sc" type="number" value=""></label>
+  <label>Far Creep Spd<input id="fspd" type="number" value=""></label>
+  <label>Near Creep Spd<input id="nspd" type="number" value=""></label>
+  <label>Pivot / Scan Spd<input id="sspd" type="number" value=""></label>
+  <label>Turn Sign (1 / -1)<input id="ts" type="number" value=""></label>
+  <label>Final Push max (ms)<input id="fp" type="number" value=""></label>
+  <label>Push until covered (1/0)<input id="puc" type="number" value=""></label>
+  <label>White-out → extra forward (mm)<input id="cxm" type="number" value=""></label>
+</div>
+<div style="margin-top:8px">
+  <button id="apply-cfg" disabled onclick="saveCfg()">Apply Tuning Parameters</button>
+</div>
+<script>
+const out=document.getElementById('status');
+async function refresh(){
+  try{const r=await fetch('/s3/auto/status',{cache:'no-store'});out.textContent=await r.text();}
+  catch(e){out.textContent='Connection lost.';}
+}
+async function cmd(c){
+  try{const r=await fetch('/s3/auto/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'c='+encodeURIComponent(c)});out.textContent=await r.text();}
+  catch(e){out.textContent='Command failed.';}
+}
+async function saveCfg(){
+  if(document.getElementById('apply-cfg').disabled)return;
+  for(const e of document.querySelectorAll('.grid input')){if(e.value===''||!e.checkValidity()){e.reportValidity();return;}}
+  const p=new URLSearchParams({
+    scan:document.getElementById('scan').value,cx:document.getElementById('cx').value,
+    atol:document.getElementById('atol').value,ptol:document.getElementById('ptol').value,
+    fw:document.getElementById('fw').value,fh:document.getElementById('fh').value,
+    bot:document.getElementById('bot').value,topy:document.getElementById('topy').value,lgf:document.getElementById('lgf').value,sc:document.getElementById('sc').value,sspd:document.getElementById('sspd').value,
+    fspd:document.getElementById('fspd').value,nspd:document.getElementById('nspd').value,
+    ts:document.getElementById('ts').value,fp:document.getElementById('fp').value,puc:document.getElementById('puc').value,cxm:document.getElementById('cxm').value
+  });
+  try{const r=await fetch('/s3/auto/cfg',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p.toString()});out.textContent=await r.text();}
+  catch(e){out.textContent='Failed to apply config.';}
+}
+async function loadConfig(){
+try{const c=await (await fetch('/s3/ui/config')).json();
+for(const [k,v] of Object.entries(c)){const e=document.getElementById(k);if(e)e.value=v;}
+document.querySelector('.warn').textContent=c.test?'Bench mode: Top Hat ignored. Before evaluation TEST_WITHOUT_TOPHAT must be changed to 0. ':'S3 Top Hat interlock enabled. ';
+document.getElementById('apply-cfg').disabled=false;
+out.textContent='Current robot settings loaded. Click Refresh Read task status. ';
+}catch(e){out.textContent='Failed to read settings: '+e.message+'; Refresh the page and retry, Applying settings is currently disabled. ';}}
+loadConfig();
+</script></html>

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoCube Live Visualizer &amp; Data Recorder</title>
+<style>
+  body{font:15px system-ui,sans-serif;max-width:980px;margin:14px auto;padding:12px;background:#0e151f;color:#eef4fa}
+  h1{font-size:1.3rem;margin:0 0 8px}
+  .row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+  .card{background:#182230;border:1px solid #2b3b50;border-radius:10px;padding:12px}
+  button,a,select{font:inherit;margin:3px;padding:9px 13px;border-radius:8px;border:1px solid #3c4f66;background:#1f2c3d;color:#eef4fa;cursor:pointer}
+  button.go{background:#1b7f4b;border-color:#28a865;font-weight:650}
+  button.stop{background:#dc303d;border-color:#f25c66;font-weight:650}
+  button.rec{background:#2d4ea3;border-color:#537be3;font-weight:650}
+  button.rec.on{background:#c9382b;border-color:#ff6b5e}
+  a{display:inline-block;text-decoration:none;color:#8bd7ff}
+  canvas{background:#090d14;border:1px solid #3c4f66;border-radius:8px;display:block}
+  table{width:100%;border-collapse:collapse;font:12.5px monospace;margin-top:8px}
+  th,td{padding:4px 6px;border-bottom:1px solid #263447;text-align:right}
+  th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+  .meta{font:13px monospace;color:#a8bfd6;margin-top:6px;line-height:1.5}
+</style><div style="position:sticky;top:0;z-index:20;background:#183a3b;padding:8px;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<a href="/" style="color:white;margin:0;padding:6px">← T19 Console</a>
+<button onclick="T19ToolStop()" style="background:#a8332b;color:white;margin:0;padding:8px 20px;border:0;border-radius:6px">■ STOP S3</button>
+<span id="request-feedback" role="status" style="color:#ffe1ad;font-size:12px">Refresh on demand by default; Paused in background. ALL STOP Return to the console. </span></div><script>
+/* Shared by every local page. One ordinary request at a time, including its body. */
+(() => {
+  if (window.parent !== window && window.parent.T19Transport) { window.T19Transport = window.parent.T19Transport; return; }
+  const nativeFetch = window.fetch.bind(window);
+  const queue = [];
+  let active = null, stops = 0;
+  const abortError = () => new DOMException('Request cancelled', 'AbortError');
+  function details(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    const p = new URLSearchParams(url.search);
+    if (init.body instanceof URLSearchParams || typeof init.body === 'string') {
+      for (const [k, v] of new URLSearchParams(init.body)) p.set(k, v);
+    }
+    const stop = /\/ui\/stop$/.test(url.pathname) || ['c', 'command', 'action'].some(k => p.get(k) === 'stop');
+    const read = !init.method || init.method === 'GET';
+    const poll = read && /\/(telemetry|status|log)$/.test(url.pathname);
+    return {stop, poll};
+  }
+  function report(message) {
+    const el = document.getElementById('request-feedback');
+    if (el) el.textContent = message;
+  }
+  async function run(job) {
+    const controller = new AbortController();
+    job.controller = controller;
+    const cancel = () => controller.abort();
+    job.init.signal?.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, 14000); // UART's existing total limit is 12 s.
+    try {
+      if (job.init.signal?.aborted) throw abortError();
+      const r = await nativeFetch(job.input, {...job.init, cache: 'no-store', signal: controller.signal});
+      const bytes = await r.arrayBuffer();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${new TextDecoder().decode(bytes).slice(0, 180)}`);
+      job.resolve(new Response(r.status === 204 || r.status === 205 ? null : bytes,
+        {status: r.status, statusText: r.statusText, headers: r.headers}));
+    } catch (e) {
+      if (!job.cancelledByStop) report(e.name === 'AbortError' ? 'Request timed out or was cancelled; vehicle state is unconfirmed. ' : e.message);
+      job.reject(e);
+    } finally {
+      clearTimeout(timer);
+      job.init.signal?.removeEventListener('abort', cancel);
+    }
+  }
+  async function drain() {
+    if (active || stops || !queue.length) return;
+    const job = queue.shift();
+    if (job.init.signal?.aborted) { job.reject(abortError()); drain(); return; }
+    active = job;
+    try { await run(job); } finally { active = null; drain(); }
+  }
+  function cancelPending() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!queue[i].stop) queue.splice(i, 1)[0].reject(abortError());
+    }
+    if (active?.poll) { active.cancelledByStop = true; active.controller?.abort(); }
+  }
+  window.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+    const kind = details(input, init);
+    const job = {input, init, resolve, reject, ...kind};
+    if (document.hidden && kind.poll) { reject(abortError()); return; }
+    if (kind.stop) {
+      cancelPending();
+      // A stop never waits in the browser's ordinary queue. An existing UART
+      // transaction may still occupy the firmware server until it completes.
+      stops++;
+      run(job).finally(() => { stops--; drain(); });
+    } else {
+      if (stops) { reject(abortError()); return; }
+      // Polls are disposable; do not build up stale requests behind a command.
+      if (kind.poll && (active || queue.length)) { reject(abortError()); return; }
+      queue.push(job);
+      drain();
+    }
+  });
+  window.T19Transport = {cancelPending, get busy() { return !!active || stops > 0 || queue.length > 0; }};
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active?.poll) active.controller?.abort(); });
+  window.addEventListener('unhandledrejection', event => { report(event.reason?.message || 'Request failed'); event.preventDefault(); });
+})();
+
+</script><script>async function T19ToolStop(){
+document.getElementById('request-feedback').textContent='STOP S3 sent, awaiting acknowledgement…';
+try{await fetch('/s3/ui/stop');document.getElementById('request-feedback').textContent='S3 STOP Confirmed'}catch(e){document.getElementById('request-feedback').textContent='Stop unconfirmed: '+e.message}}
+</script>
+<h1>📊 AutoCube Live Visualizer &amp; Data Recorder</h1>
+<div>
+  <a href="/s3/auto">← Back to /auto Tuning</a>
+  <button class="go" onclick="cmd('start')">▶ Start Auto Pickup</button>
+  <button class="stop" onclick="cmd('stop')">■ STOP</button>
+  <button id="recBtn" class="rec" onclick="toggleRec()">● Start Recording</button>
+  <select id="hz"><option value="1000">1 Hz / 1 s</option><option value="2000">0.5 Hz / 2 s</option><option value="5000">0.2 Hz / 5 s</option></select>
+  <button onclick="dlCSV()">⬇ Export CSV</button>
+  <button onclick="dlJSON()">⬇ Export JSON</button>
+  <button onclick="copySummary()">📋 Copy Summary for AI</button>
+  <button onclick="clearLog()">Clear</button>
+</div>
+<p style="font-size:13px;color:#ffd078;margin:6px 0">Note: Recording polls /auto/log continuously — great for bench testing (TEST_WITHOUT_TOPHAT=1), turn OFF before SP checkoff!</p>
+
+<div class="row">
+  <div class="card">
+    <canvas id="cv" width="288" height="288"></canvas>
+    <div id="liveMeta" class="meta">Waiting for first sample...</div>
+  </div>
+  <div class="card" style="flex:1;min-width:340px">
+    <div id="statBar" class="meta">Samples: 0 | State: — | Note: —</div>
+    <div style="max-height:310px;overflow:auto">
+      <table>
+        <thead><tr><th>t(s)</th><th>State</th><th>x,y</th><th>w×h(%)</th><th>sc</th><th>L,R</th><th>ToF</th><th>Grip</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const tbody=document.getElementById('tbody'),statBar=document.getElementById('statBar'),liveMeta=document.getElementById('liveMeta');
+const recBtn=document.getElementById('recBtn');
+let records=[],timer=null,t0=0,recording=false,inFlight=false;
+
+function draw(d){
+  const S=288/Math.max(1,d.cfg.w);
+  ctx.clearRect(0,0,288,288);
+  // Straight corridor & pivot corridor
+  const cx=d.cfg.cx*S, at=d.cfg.atol*S, pt=(d.cfg.ptol||58)*S;
+  ctx.fillStyle='rgba(38,166,91,0.14)'; ctx.fillRect(cx-at,0,at*2,288);
+  ctx.strokeStyle='#3a506b'; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(cx-pt,0); ctx.lineTo(cx-pt,288); ctx.moveTo(cx+pt,0); ctx.lineTo(cx+pt,288); ctx.stroke();
+  ctx.strokeStyle='#34d399'; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(cx,0); ctx.lineTo(cx,288); ctx.stroke();
+  // Raw box (gray) if different
+  if(d.cam.raw>0 && d.cam.n===0){
+    const b=d.cam; ctx.strokeStyle='#f59e0b'; ctx.lineWidth=2;
+    ctx.strokeRect((b.rx-b.rw/2)*S,(b.ry-b.rh/2)*S,b.rw*S,b.rh*S);
+  }
+  // Valid active cube box (red/lime)
+  if(d.cam.n>0){
+    const b=d.cam;
+    const hit=(b.wp>=d.cfg.fw && b.hp>=d.cfg.fh);
+    ctx.strokeStyle=hit?'#22c55e':'#ef4444'; ctx.lineWidth=3;
+    ctx.strokeRect((b.x-b.w/2)*S,(b.y-b.h/2)*S,b.w*S,b.h*S);
+    ctx.fillStyle=ctx.strokeStyle; ctx.beginPath(); ctx.arc(b.x*S,b.y*S,4,0,6.28); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.font='12px monospace';
+    ctx.fillText(`cube:${b.sc} (${b.wp}%x${b.hp}%)`,Math.max(4,(b.x-b.w/2)*S),Math.max(14,(b.y-b.h/2)*S-4));
+  }
+  liveMeta.textContent=`Cam: ${d.cam.ok?'OK':'ERR'} ${d.cam.fps}fps (${d.cam.inf}ms) | age ${d.cam.age}ms\n`+
+    `Box: x=${d.cam.x} y=${d.cam.y} w=${d.cam.w}(${d.cam.wp}%) h=${d.cam.h}(${d.cam.hp}%) sc=${d.cam.sc}\n`+
+    `Drive: ${d.drv.st} cmd=(${d.drv.cmdL},${d.drv.cmdR}) stop=${d.drv.stop} ToF=${d.drv.tof}mm\n`+
+    `Grip: ${d.grip.st} J=${d.grip.j} L=${d.grip.l} | Vive: ${d.vive.ok?'OK':'--'} (${d.vive.x},${d.vive.y})`;
+}
+
+async function pollOnce(){
+  if(inFlight) return;
+  inFlight=true;
+  try{
+    const r=await fetch('/s3/auto/log',{cache:'no-store'});
+    const d=await r.json();
+    draw(d);
+    if(!t0) t0=d.t;
+    d.rel_s=+((d.t-t0)/1000).toFixed(2);
+    if(recording){
+      records.push(d);
+      if(records.length>3000) records.shift();
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${d.rel_s.toFixed(2)}</td><td>${d.st}</td><td>${d.cam.x},${d.cam.y}</td>`+
+        `<td>${d.cam.wp}x${d.cam.hp}%</td><td>${d.cam.sc}</td><td>${d.drv.cmdL},${d.drv.cmdR}</td><td>${d.drv.tof}</td><td>${d.grip.st}</td>`;
+      tbody.insertBefore(tr,tbody.firstChild);
+      while(tbody.rows.length>60) tbody.deleteRow(tbody.rows.length-1);
+    }
+    statBar.textContent=`Samples: ${records.length} | State: ${d.st} | ${d.note}`;
+  }catch(e){statBar.textContent='Poll error (check Team19-TopHat WiFi)';}
+  finally{inFlight=false;}
+}
+
+function toggleRec(){
+  recording=!recording;
+  recBtn.classList.toggle('on',recording);
+  recBtn.textContent=recording?'⏹ Stop Recording':'● Start Recording';
+  if(recording){
+    if(!records.length) t0=0;
+    if(timer) clearInterval(timer);
+    timer=setInterval(()=>{if(!document.hidden&&!window.T19Transport.busy)pollOnce()},Number(document.getElementById('hz').value));
+    pollOnce();
+  }else if(timer){clearInterval(timer);timer=null;}
+}
+
+async function cmd(c){
+  if(c==='start' && !recording) toggleRec();
+  await fetch('/s3/auto/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'c='+c});
+  pollOnce();
+}
+
+function clearLog(){records=[];t0=0;tbody.innerHTML='';statBar.textContent='Cleared (0 samples)';}
+
+function tsName(ext){const d=new Date();return 'autocube_'+d.toISOString().replace(/[:.]/g,'-').slice(0,19)+'.'+ext;}
+function dlBlob(txt,mime,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:mime}));a.download=name;a.click();}
+
+function dlCSV(){
+  if(!records.length){alert('No samples recorded yet');return;}
+  const hdr='rel_s,ms,state,note,cam_ok,cam_age,fps,n,raw,x,y,w,h,wp,hp,score,cmdL,cmdR,drv_st,ackSt,stopped,tofMm,grip_st,jaw,lift,vive_ok,vx,vy';
+  const rows=records.map(d=>[d.rel_s,d.t,d.st,'"'+String(d.note).replace(/"/g,'')+'"',d.cam.ok,d.cam.age,d.cam.fps,d.cam.n,d.cam.raw,
+    d.cam.x,d.cam.y,d.cam.w,d.cam.h,d.cam.wp,d.cam.hp,d.cam.sc,d.drv.cmdL,d.drv.cmdR,d.drv.st,d.drv.ackSt,d.drv.stop,d.drv.tof,
+    d.grip.st,d.grip.j,d.grip.l,d.vive.ok,d.vive.x,d.vive.y].join(','));
+  dlBlob(hdr+'\n'+rows.join('\n'),'text/csv',tsName('csv'));
+}
+
+function dlJSON(){
+  if(!records.length){alert('No samples recorded yet');return;}
+  dlBlob(JSON.stringify(records,null,2),'application/json',tsName('json'));
+}
+
+async function copySummary(){
+  if(!records.length){alert('No samples recorded yet');return;}
+  const last=records[records.length-1];
+  let out=`AutoCube Run Summary (${records.length} samples, ${last.rel_s}s)\nConfig: ${JSON.stringify(last.cfg)}\nState transitions & key frames:\n`;
+  let prev='';
+  for(let i=0;i<records.length;i++){
+    const d=records[i];
+    if(d.st!==prev || i===0 || i===records.length-1 || i%5===0){
+      out+=`t=${d.rel_s}s ${d.st} | box=(${d.cam.x},${d.cam.y} ${d.cam.wp}%x${d.cam.hp}% sc=${d.cam.sc} n=${d.cam.n}) | cmd=(${d.drv.cmdL},${d.drv.cmdR}) stop=${d.drv.stop} tof=${d.drv.tof}mm | grip=${d.grip.st} | ${d.note}\n`;
+      prev=d.st;
+    }
+  }
+  await navigator.clipboard.writeText(out);
+  alert('Copied summary to clipboard! Paste directly to Claude / Antigravity.');
+}
+pollOnce();
+</script></html>

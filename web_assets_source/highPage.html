@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>High goal (wall patrol)</title><style>body{font-family:system-ui;margin:12px;max-width:760px;background:#0d1117;color:#e6edf3}
+button{font-size:16px;padding:10px 14px;margin:4px;border-radius:8px;border:1px solid #30363d;background:#21262d;color:#e6edf3}
+.go{background:#1f6f3f}.stop{background:#b62324}.note{color:#d29922;font-size:14px}pre{white-space:pre-wrap;font-size:13px;background:#161b22;padding:8px;border-radius:8px}
+h2{font-size:18px}</style></head><body>
+<p><a href="/s3/goal" style="color:#58a6ff">&larr; Goals</a></p>
+<h1>High goal by wall patrol</h1>
+<p class="note">Robot holds the cube (or use Grab + High). The drive's wall patrol climbs the ramp; on the bridge the S3 stops it,
+aligns 130 mm before the release axle, turns toward it, approaches it, then aligns to the final release heading and opens the jaw. Patrol speed: 320 mm/s. Each button / refresh = 1 HTTP request.</p>
+<div><button class="go" onclick="cmd('start')">High (patrol)</button><button class="go" onclick="cmd('grab')">Grab + High (patrol)</button>
+<button class="stop" onclick="cmd('stop')">STOP</button><button onclick="refresh()">Refresh</button><label><input type="checkbox" id="live" onchange="live()"> Live</label></div>
+<h2 id="head">-</h2><pre id="st"></pre>
+<h2>Teach (robot still 1.5 s, both Vives)</h2>
+<p class="note">Crest poses: car on the crest line, pressed against the wall / the field-side edge, facing along the bridge. Release: where the jaw opens.</p>
+<div><button onclick="cmd('teach','uw')">Up crest wall</button><button onclick="cmd('teach','uf')">Up crest field</button><br>
+<button onclick="cmd('teach','dw')">Down crest wall</button><button onclick="cmd('teach','df')">Down crest field</button><br>
+<button onclick="cmd('teach','rel')">Release pose</button></div>
+<script>let timer=null;
+async function get(u){const r=await fetch(u,{cache:'no-store'});const t=await r.text();try{return JSON.parse(t)}catch(e){document.getElementById('st').textContent=t;return null}}
+function f(x){return (x===null||x===undefined)?'-':(+x).toFixed(0)}
+function show(j){if(!j)return;document.getElementById('head').textContent=j.mode+' | '+j.note;
+let s='Last result: '+(j.result||'-')+'\nPlan: '+(j.plan_ok?('OK  bridge '+f(j.bridge_mm)+' mm, release axle '+f(j.rel_axle_mm)+' mm past the up crest, turn '+f(j.turn_deg)+' deg, k '+j.k):('NOT OK: '+j.plan_why));
+s+='\nVive: '+(j.vive?'both OK':'NOT both')+'  s(C) '+f(j.s_mm)+' mm  lateral '+f(j.lat_mm)+' mm  s(axle) '+f(j.axle_mm)+' mm  heading '+f(j.hdg)+' deg';
+s+='\nArmed (on the bridge): '+(j.armed?'yes':'no')+'   drive state '+j.drv+'   error '+f(j.err);
+s+='\n\nPoses:\n'+j.poses.join('\n')+'\n\nEvents:\n'+j.ev.join('\n');document.getElementById('st').textContent=s}
+async function refresh(){show(await get('/s3/hpatrol?j=1'))}
+async function cmd(c,k){let u='/s3/hpatrol?c='+c;if(k)u+='&k='+k;show(await get(u))}
+function live(){if(timer){clearInterval(timer);timer=null}if(document.getElementById('live').checked)timer=setInterval(refresh,1000)}
+refresh();</script></body></html>

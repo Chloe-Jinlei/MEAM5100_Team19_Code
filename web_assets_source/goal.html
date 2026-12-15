@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goals (Vive)</title>
+<style>
+ body{font:15px system-ui,sans-serif;max-width:860px;margin:14px auto;padding:10px;background:#101822;color:#eef4fa}
+ h1{font-size:1.3rem;margin:0 0 6px} h2{font-size:1.05rem;margin:14px 0 6px;color:#8bd7ff}
+ button,a{font:inherit;margin:3px;padding:9px 13px;border-radius:9px;border:1px solid #3c4f66;background:#1f2c3d;color:#eef4fa;cursor:pointer}
+ a{display:inline-block;text-decoration:none;color:#8bd7ff}
+ button.go{background:#1b7f4b;border-color:#28a865;font-weight:650} button.stop{background:#dc303d;border-color:#f25c66;font-weight:700}
+ pre{white-space:pre-wrap;background:#1c2635;padding:10px;border-radius:10px;border:1px solid #2e3e54;font-size:13px;line-height:1.4;margin:6px 0}
+ canvas{width:100%;background:#0b121b;border:1px solid #2e3e54;border-radius:10px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px;background:#1a2330;padding:10px;border-radius:10px;border:1px solid #2e3e54}
+ .grid label{display:flex;flex-direction:column;font-size:12.5px;color:#b8c7d9}
+ .grid input{margin-top:3px;padding:6px;border-radius:6px;border:1px solid #41556e;background:#0f1620;color:#fff;font:14px monospace}
+ .note{color:#ffd078;font-size:13px} button.big2{font-size:1.1rem;padding:12px 18px} .big{font-size:1.1rem;font-weight:650}
+</style><div style="position:sticky;top:0;z-index:20;background:#183a3b;padding:8px;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<a href="/" style="color:white;margin:0;padding:6px">← T19 Console</a>
+<button onclick="T19ToolStop()" style="background:#a8332b;color:white;margin:0;padding:8px 20px;border:0;border-radius:6px">■ STOP S3</button>
+<span id="request-feedback" role="status" style="color:#ffe1ad;font-size:12px">Refresh on demand by default; Paused in background. ALL STOP Return to the console. </span></div><script>
+/* Shared by every local page. One ordinary request at a time, including its body. */
+(() => {
+  if (window.parent !== window && window.parent.T19Transport) { window.T19Transport = window.parent.T19Transport; return; }
+  const nativeFetch = window.fetch.bind(window);
+  const queue = [];
+  let active = null, stops = 0;
+  const abortError = () => new DOMException('Request cancelled', 'AbortError');
+  function details(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    const p = new URLSearchParams(url.search);
+    if (init.body instanceof URLSearchParams || typeof init.body === 'string') {
+      for (const [k, v] of new URLSearchParams(init.body)) p.set(k, v);
+    }
+    const stop = /\/ui\/stop$/.test(url.pathname) || ['c', 'command', 'action'].some(k => p.get(k) === 'stop');
+    const read = !init.method || init.method === 'GET';
+    const poll = read && /\/(telemetry|status|log)$/.test(url.pathname);
+    return {stop, poll};
+  }
+  function report(message) {
+    const el = document.getElementById('request-feedback');
+    if (el) el.textContent = message;
+  }
+  async function run(job) {
+    const controller = new AbortController();
+    job.controller = controller;
+    const cancel = () => controller.abort();
+    job.init.signal?.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, 14000); // UART's existing total limit is 12 s.
+    try {
+      if (job.init.signal?.aborted) throw abortError();
+      const r = await nativeFetch(job.input, {...job.init, cache: 'no-store', signal: controller.signal});
+      const bytes = await r.arrayBuffer();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${new TextDecoder().decode(bytes).slice(0, 180)}`);
+      job.resolve(new Response(r.status === 204 || r.status === 205 ? null : bytes,
+        {status: r.status, statusText: r.statusText, headers: r.headers}));
+    } catch (e) {
+      if (!job.cancelledByStop) report(e.name === 'AbortError' ? 'Request timed out or was cancelled; vehicle state is unconfirmed. ' : e.message);
+      job.reject(e);
+    } finally {
+      clearTimeout(timer);
+      job.init.signal?.removeEventListener('abort', cancel);
+    }
+  }
+  async function drain() {
+    if (active || stops || !queue.length) return;
+    const job = queue.shift();
+    if (job.init.signal?.aborted) { job.reject(abortError()); drain(); return; }
+    active = job;
+    try { await run(job); } finally { active = null; drain(); }
+  }
+  function cancelPending() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!queue[i].stop) queue.splice(i, 1)[0].reject(abortError());
+    }
+    if (active?.poll) { active.cancelledByStop = true; active.controller?.abort(); }
+  }
+  window.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+    const kind = details(input, init);
+    const job = {input, init, resolve, reject, ...kind};
+    if (document.hidden && kind.poll) { reject(abortError()); return; }
+    if (kind.stop) {
+      cancelPending();
+      // A stop never waits in the browser's ordinary queue. An existing UART
+      // transaction may still occupy the firmware server until it completes.
+      stops++;
+      run(job).finally(() => { stops--; drain(); });
+    } else {
+      if (stops) { reject(abortError()); return; }
+      // Polls are disposable; do not build up stale requests behind a command.
+      if (kind.poll && (active || queue.length)) { reject(abortError()); return; }
+      queue.push(job);
+      drain();
+    }
+  });
+  window.T19Transport = {cancelPending, get busy() { return !!active || stops > 0 || queue.length > 0; }};
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active?.poll) active.controller?.abort(); });
+  window.addEventListener('unhandledrejection', event => { report(event.reason?.message || 'Request failed'); event.preventDefault(); });
+})();
+
+</script><script>async function T19ToolStop(){
+document.getElementById('request-feedback').textContent='STOP S3 sent, awaiting acknowledgement…';
+try{await fetch('/s3/ui/stop');document.getElementById('request-feedback').textContent='S3 STOP Confirmed'}catch(e){document.getElementById('request-feedback').textContent='Stop unconfirmed: '+e.message}}
+</script>
+<h1>Low + high goal with the Vive</h1>
+<div><a href="/s3">&larr; Manual</a><a href="/s3/auto">Cube auto</a><a href="/s3/goal/csv">Last run CSV</a></div>
+<p class="note">Each button / refresh = 1 HTTP request (Top Hat packet). "Live" polls once per second.</p>
+<div>
+ <button class="go big2" onclick="cmd('start','n')">Score nearest</button><button class="go big2" onclick="cmd('chain','n')">Grab + Score nearest</button><br>
+ <button class="go" onclick="cmd('start','a')">Score A</button><button class="go" onclick="cmd('start','b')">Score B</button>
+ <button class="go" onclick="cmd('chain','a')">Grab + Score A</button><button class="go" onclick="cmd('chain','b')">Grab + Score B</button>
+ <button class="stop" onclick="cmd('stop')">STOP</button>
+ <button onclick="refresh()">Refresh</button><label><input type="checkbox" id="live" onchange="live()"> Live</label>
+</div>
+<div id="head" class="big">-</div>
+<div id="near" class="note"></div>
+<canvas id="map" width="820" height="430"></canvas>
+<pre id="st">Loading...</pre>
+<h2>Teach (stand still, 3 s)</h2>
+<p class="note">Release pose: robot facing the wall, cube held and lifted, cube in the middle of the opening. Edges: hold the RIGHT Vive on the goal-mouth edge.</p>
+<div>
+ <button onclick="cmd('teach','a','pose')">Teach release pose A</button><button onclick="cmd('teach','b','pose')">Teach release pose B</button>
+ <button onclick="cmd('forget','a')">Forget pose A</button><button onclick="cmd('forget','b')">Forget pose B</button><br>
+ <button onclick="cmd('teach','a','e1')">Edge A1</button><button onclick="cmd('teach','a','e2')">Edge A2</button>
+ <button onclick="cmd('teach','b','e1')">Edge B1</button><button onclick="cmd('teach','b','e2')">Edge B2</button>
+</div>
+<h2>High goal (ramp-top bin, both Vives)</h2>
+<p class="note">Teach FOOT: robot in the pocket at the bottom of the ramp, facing straight up the ramp. Teach RELEASE: robot standing where the jaw should open, cube held.
+Run: beside the pocket &rarr; into the foot &rarr; face up &rarr; climb the straight foot&rarr;release line &rarr; stop &rarr; open jaw &rarr; back down 150 mm. It never turns on the ramp: if it drifts off the line it just stops.</p>
+<div>
+ <button class="go" onclick="cmd('hstart','a')">High A</button><button class="go" onclick="cmd('hstart','b')">High B</button>
+ <button class="go" onclick="cmd('hchain','a')">Grab + High A</button><button class="go" onclick="cmd('hchain','b')">Grab + High B</button><br>
+ <button onclick="cmd('teach','a','hfoot')">Teach foot A</button><button onclick="cmd('teach','a','htop')">Teach top A</button><button onclick="cmd('teach','a','hrel')">Teach release A</button>
+ <button onclick="cmd('teach','b','hfoot')">Teach foot B</button><button onclick="cmd('teach','b','htop')">Teach top B</button><button onclick="cmd('teach','b','hrel')">Teach release B</button>
+ <button onclick="if(confirm('Forget high goal A poses?'))cmd('hforget','a')">Forget high A</button><button onclick="if(confirm('Forget high goal B poses?'))cmd('hforget','b')">Forget high B</button>
+</div>
+<pre id="hi">-</pre>
+<h2>Settings (saved on the S3)</h2>
+<div class="grid" id="cfg"></div>
+<div><button onclick="save()">Save settings</button><button onclick="if(confirm('Reset all goal settings to the 12-07 defaults?'))cmd('defaults')">Defaults</button></div>
+<script>
+const F=[['ts','Turn sign (1/-1)'],['doff','Dual heading offset (deg)'],['swap','Swap L/R Vive pins (1/0)'],['merge','Safe corridor merge (1/0)'],['upm','Vive units per mm'],
+['sr','Sensor right of centre (mm)'],['sf','Sensor ahead of centre (mm)'],['cube','Centre to cube (mm)'],['appr','Approach point (mm)'],
+['rel','Release dist, untaught (mm)'],['trim','Lateral trim, untaught (mm)'],['tof','ToF stop, untaught (mm, 0 off)'],
+['ltol','Cube lateral tol (mm)'],['htol','Heading tol (deg)'],['retry','Max retries'],['any','Release anyway (1/0)'],
+['back','Back off after release (mm)'],['cru','Cruise (cps)'],['turn','Turn (cps)'],['apc','Approach (cps)'],['minc','Min wheel (cps)'],
+['a1x','A edge1 x'],['a1y','A edge1 y'],['a2x','A edge2 x'],['a2y','A edge2 y'],['b1x','B edge1 x'],['b1y','B edge1 y'],['b2x','B edge2 x'],['b2y','B edge2 y']];
+const G=document.getElementById('cfg');
+G.innerHTML=F.map(f=>`<label>${f[1]}<input id="f_${f[0]}" type="number" step="any"></label>`).join('');
+let S=null,timer=null,fillCfg=true;
+async function get(u){const r=await fetch(u,{cache:'no-store'});const t=await r.text();try{return JSON.parse(t)}catch(e){document.getElementById('st').textContent=t;return null}}
+function show(j){if(!j)return;S=j;
+ document.getElementById('hi').textContent=j.hi.map((h,i)=>`high ${i?'B':'A'}: foot ${h.fok?'('+h.f+')':'not taught'} | top ${h.tok?'('+h.t+')':'not taught'} | release ${h.rok?'('+h.r+') ToF '+(h.tof||'none'):'not taught'} | ${h.plan}`).join('\n');
+ document.getElementById('head').textContent=`${j.mode} | ${j.note}`;
+ document.getElementById('near').textContent=j.dA>=0?`Distance to goal A ${j.dA} mm, goal B ${j.dB} mm -> nearest ${j.dB<j.dA?'B':'A'}${j.auto?' | this run: goal '+j.goal+' (auto)':''}`:'Nearest goal: no Vive reading';
+ if(j.lock)document.getElementById('near').textContent+=' | TEST: SP locked during this task';
+ const r=j.run;
+ document.getElementById('st').textContent=
+ `last result: ${j.result}\n`+
+ `${j.high?'HIGH ':''}goal ${j.goal}  sign ${r.sign>0?'+1':'-1'}${r.learned?' (learned)':''}${r.flipped?' FLIPPED':''}  heading ${r.hok?r.th.toFixed(1)+' deg':'unknown'} from ${r.dual?'BOTH Vives':'one Vive (estimate)'}  fixes ${r.fixes}\n`+
+ `left Vive ${j.left.ok?'OK ('+j.left.x+', '+j.left.y+')':'NO'}  | turn gain x${r.gain.toFixed(2)}  dual offset ${r.doff.toFixed(1)} deg  curve bias ${r.bias.toFixed(2)} deg/m\n`+
+ `to target ${r.dist} mm  err ${r.err.toFixed(1)} deg  | wall ${r.along} mm (stop ${r.stop})  cube lateral ${r.lat} mm  heading to wall ${r.psi.toFixed(1)} deg  retries ${r.retries}\n`+
+ `check: ${r.check||'-'}\n`+
+ `wheels L ${r.L} R ${r.R}  ack ${j.ack}  front ToF ${j.front}  | Vive ${j.vive.ok?'OK':'NO'} (${j.vive.x}, ${j.vive.y}) age ${j.vive.age} ms | gripper ${j.grip}`;
+ const c=j.cfg,v={ts:c.ts,doff:c.doff,swap:c.swap,merge:c.merge,upm:c.upm,sr:c.sr,sf:c.sf,cube:c.cube,appr:c.appr,rel:c.rel,trim:c.trim,tof:c.tof,
+ ltol:c.ltol,htol:c.htol,retry:c.retry,any:c.any,back:c.back,cru:c.cru,turn:c.turn,apc:c.apc,minc:c.minc,
+ a1x:j.goals[0].e1[0],a1y:j.goals[0].e1[1],a2x:j.goals[0].e2[0],a2y:j.goals[0].e2[1],b1x:j.goals[1].e1[0],b1y:j.goals[1].e1[1],b2x:j.goals[1].e2[0],b2y:j.goals[1].e2[1]};
+ if(fillCfg){for(const k in v){const e=document.getElementById('f_'+k);if(e)e.value=v[k]}fillCfg=false}   // Live never overwrites what you type
+ draw(j)}
+function draw(j){const cv=document.getElementById('map'),x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);
+ const P=[];j.goals.forEach(g=>{P.push(g.e1,g.e2);if(g.taught)P.push(g.s)});j.path.forEach(p=>P.push(p));if(j.vive.ok)P.push([j.vive.x,j.vive.y]);if(j.me&&j.me.ok)P.push([j.me.x,j.me.y]);
+ j.hi.forEach(h=>{if(h.fok)P.push(h.f);if(h.tok)P.push(h.t);if(h.rok)P.push(h.r)});
+ let x0=Math.min(...P.map(p=>p[0]))-250,x1=Math.max(...P.map(p=>p[0]))+250,y0=Math.min(...P.map(p=>p[1]))-400,y1=Math.max(...P.map(p=>p[1]))+400;
+ const k=Math.min(cv.width/(x1-x0),cv.height/(y1-y0)),X=p=>(p[0]-x0)*k,Y=p=>cv.height-(p[1]-y0)*k;
+ x.font='13px system-ui';
+ j.goals.forEach((g,i)=>{x.strokeStyle='#ffb347';x.lineWidth=5;x.beginPath();x.moveTo(X(g.e1),Y(g.e1));x.lineTo(X(g.e2),Y(g.e2));x.stroke();
+  x.fillStyle='#ffb347';x.fillText('goal '+(i?'B':'A'),X(g.e1)+6,Y(g.e1)+16);
+  if(g.taught){x.fillStyle='#7cf';x.beginPath();x.arc(X(g.s),Y(g.s),4,0,7);x.fill();x.fillText('taught S',X(g.s)+6,Y(g.s)-6)}});
+ j.hi.forEach((h,i)=>{x.fillStyle=x.strokeStyle='#d58cff';x.lineWidth=2;if(h.fok&&h.rok){x.setLineDash([6,4]);x.beginPath();x.moveTo(X(h.f),Y(h.f));x.lineTo(X(h.r),Y(h.r));x.stroke();x.setLineDash([])}
+  if(h.fok){x.beginPath();x.arc(X(h.f),Y(h.f),4,0,7);x.fill();x.fillText('foot '+(i?'B':'A'),X(h.f)+6,Y(h.f)+14)}
+  if(h.tok){x.beginPath();x.arc(X(h.t),Y(h.t),4,0,7);x.fill();x.fillText('top '+(i?'B':'A'),X(h.t)+6,Y(h.t)+14)}
+  if(h.rok){x.fillRect(X(h.r)-4,Y(h.r)-4,8,8);x.fillText('high '+(i?'B':'A'),X(h.r)+6,Y(h.r)-6)}});
+ if(j.path.length){x.strokeStyle='#5fd38d';x.lineWidth=2;x.beginPath();j.path.forEach((p,i)=>i?x.lineTo(X(p),Y(p)):x.moveTo(X(p),Y(p)));x.stroke()}
+ if(j.vive.ok){x.fillStyle='#fff';x.beginPath();x.arc(X([j.vive.x,j.vive.y]),Y([j.vive.x,j.vive.y]),4,0,7);x.fill()}
+ const m=j.me;if(m&&m.ok){const c=[m.x,m.y],L=220,h=m.th*Math.PI/180,e=[c[0]+L*Math.cos(h),c[1]+L*Math.sin(h)];
+  x.strokeStyle='#ff5c7a';x.lineWidth=3;x.beginPath();x.moveTo(X(c),Y(c));x.lineTo(X(e),Y(e));x.stroke();
+  x.fillStyle='#ff5c7a';x.beginPath();x.arc(X(c),Y(c),7,0,7);x.fill();x.fillText('robot now',X(c)+9,Y(c)+16)}
+ x.fillStyle='#8aa';x.fillText('Vive x ->   (green = centre path of the last run, red dot + line = robot now + heading, white = right sensor)',8,cv.height-8)}
+async function refresh(){show(await get('/s3/goal/status'))}
+async function cmd(c,g,k){fillCfg=true;let u='/s3/goal/cmd?c='+c;if(g)u+='&g='+g;if(k)u+='&k='+k;show(await get(u))}
+async function save(){const p=new URLSearchParams();F.forEach(f=>p.append(f[0],document.getElementById('f_'+f[0]).value));fillCfg=true;show(await get('/s3/goal/cfg?'+p))}
+function live(){if(timer){clearInterval(timer);timer=null}const on=document.getElementById('live').checked;try{localStorage.setItem('goalLive',on?'1':'0')}catch(e){}if(on)timer=setInterval(()=>{if(!document.hidden&&!window.T19Transport.busy)refresh()},Math.max(1000,1000))}
+try{if(localStorage.getItem('goalLive')==='1'){document.getElementById('live').checked=true;live()}}catch(e){}
+refresh();
+</script>

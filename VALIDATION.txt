@@ -1,0 +1,32 @@
+SINGLE-PAGE ENGLISH SUBMISSION - 2026-12-15
+
+WROOM build: PASS, ESP32 core 3.3.12, esp32:esp32:esp32.
+Program storage: 1105663 / 1310720 bytes (84%).
+Global RAM: 62028 / 327680 bytes (18%).
+S3 source and binaries: byte-identical to the preceding English submission,
+whose S3 compile passed (1227757 bytes program, 242520 bytes global RAM).
+
+Only web_assets.h and web_local.h differ among the firmware C++ files.
+All motor, sensor, camera, navigation, scoring, tolerance and calibration code
+is unchanged. S3 firmware is included for a complete submission.
+
+29 offline browser checks passed, using the compiled gzip assets:
+- 13 ordered sections visible in one page; seven embedded tools loaded.
+- Existing low-goal, high-goal and three-cube commands preserved.
+- Tool state retained across navigation; links stay in the main workspace.
+- STOP requests reached both mock controllers and acknowledgements rendered.
+- English visible text in the main page and all embedded tools.
+- Mobile page and all seven tools fit the viewport width.
+- No browser runtime errors.
+
+Eight gzip assets match their generated source. Text and filenames checked for
+Chinese characters, including Unicode escapes and HTML entities; none found.
+All packaged files have SHA256 checksums; both ZIP archives passed CRC checks.
+
+Screenshots use synthetic offline data. Fixed overlays are hidden only for
+section screenshots to avoid obscuring controls; homepage/full-page captures
+retain them. The UI code is not changed during capture.
+
+No hardware was flashed or operated. Actual Wi-Fi/UART latency and robot behavior
+still require an on-car check. Saved NVS settings and the trained Grove model/
+dataset are not included. Camera interface and its local library are included.

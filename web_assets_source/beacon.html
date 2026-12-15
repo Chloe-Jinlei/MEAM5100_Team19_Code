@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4.2.EC3 Beacon</title>
+<style>
+  :root { color-scheme: light; color: #172337; background: #eef2f7;
+          font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: clamp(.5rem, 2vw, 2rem) .5rem; }
+  main { box-sizing: border-box; max-width: 31rem; margin: 0 auto;
+         padding: clamp(.65rem, 3vw, 1.5rem); text-align: center;
+         background: #fff; border: 1px solid #dce4ee; border-radius: 1rem;
+         box-shadow: 0 10px 30px #142e4c13; }
+  h1 { margin: 0; font-size: clamp(1.2rem, 4.5vw, 1.9rem); }
+  .instructions { margin: .65rem 0 0; color: #475569; line-height: 1.5; }
+  #status { min-height: 1.4rem; margin: .65rem 0 0; padding: .65rem .4rem;
+            background: #f1f5f9; border-radius: .5rem; color: #334155; }
+  .test { margin-top: 1.3rem; padding-top: 1rem; border-top: 1px solid #dce4ee; }
+  .test h2 { margin: 0; font-size: 1.15rem; }
+  .test-controls { display: flex; flex-wrap: wrap; justify-content: center;
+                   gap: .5rem; margin: .85rem 0; }
+  .test-controls button { padding: .65rem .8rem; border: 1px solid #c3d2ea;
+                          border-radius: .5rem; background: #eaf1ff; color: #172337;
+                          font: inherit; cursor: pointer; user-select: none; touch-action: none; }
+  .test-controls button:active { background: #c3d2ea; }
+  .readings { width: 100%; margin-top: .85rem; border-collapse: collapse;
+              font-variant-numeric: tabular-nums; }
+  .readings th, .readings td { padding: .45rem .15rem; border-bottom: 1px solid #dce4ee; }
+  .readings tbody th { text-align: left; }
+  .readings-note { margin: .6rem 0 0; font-size: .9rem; color: #475569; }
+  .speed-settings { margin-top: 1rem; border: 1px solid #dce4ee; border-radius: .6rem;
+                    padding: .6rem; }
+  .speed-settings legend { padding: 0 .4rem; font-weight: 650; }
+  .speed-fields { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem 1rem; }
+  .speed-fields label { display: grid; gap: .35rem; text-align: left; }
+  .speed-fields input { width: 7ch; padding: .35rem .5rem; font: inherit;
+                        color: inherit; border: 1px solid #8ca2bb; border-radius: .35rem; }
+  .speed-settings p { margin: .6rem 0 0; font-size: .9rem; color: #475569; }
+  #beacon-auto.on { background: #166534; border-color: #166534; color: #fff; }
+</style><div style="position:sticky;top:0;z-index:20;background:#183a3b;padding:8px;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<a href="/" style="color:white;margin:0;padding:6px">← T19 Console</a>
+<button onclick="T19ToolStop()" style="background:#a8332b;color:white;margin:0;padding:8px 20px;border:0;border-radius:6px">■ STOP S3</button>
+<span id="request-feedback" role="status" style="color:#ffe1ad;font-size:12px">Refresh on demand by default; Paused in background. ALL STOP Return to the console. </span></div><script>
+/* Shared by every local page. One ordinary request at a time, including its body. */
+(() => {
+  if (window.parent !== window && window.parent.T19Transport) { window.T19Transport = window.parent.T19Transport; return; }
+  const nativeFetch = window.fetch.bind(window);
+  const queue = [];
+  let active = null, stops = 0;
+  const abortError = () => new DOMException('Request cancelled', 'AbortError');
+  function details(input, init = {}) {
+    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+    const p = new URLSearchParams(url.search);
+    if (init.body instanceof URLSearchParams || typeof init.body === 'string') {
+      for (const [k, v] of new URLSearchParams(init.body)) p.set(k, v);
+    }
+    const stop = /\/ui\/stop$/.test(url.pathname) || ['c', 'command', 'action'].some(k => p.get(k) === 'stop');
+    const read = !init.method || init.method === 'GET';
+    const poll = read && /\/(telemetry|status|log)$/.test(url.pathname);
+    return {stop, poll};
+  }
+  function report(message) {
+    const el = document.getElementById('request-feedback');
+    if (el) el.textContent = message;
+  }
+  async function run(job) {
+    const controller = new AbortController();
+    job.controller = controller;
+    const cancel = () => controller.abort();
+    job.init.signal?.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, 14000); // UART's existing total limit is 12 s.
+    try {
+      if (job.init.signal?.aborted) throw abortError();
+      const r = await nativeFetch(job.input, {...job.init, cache: 'no-store', signal: controller.signal});
+      const bytes = await r.arrayBuffer();
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${new TextDecoder().decode(bytes).slice(0, 180)}`);
+      job.resolve(new Response(r.status === 204 || r.status === 205 ? null : bytes,
+        {status: r.status, statusText: r.statusText, headers: r.headers}));
+    } catch (e) {
+      if (!job.cancelledByStop) report(e.name === 'AbortError' ? 'Request timed out or was cancelled; vehicle state is unconfirmed. ' : e.message);
+      job.reject(e);
+    } finally {
+      clearTimeout(timer);
+      job.init.signal?.removeEventListener('abort', cancel);
+    }
+  }
+  async function drain() {
+    if (active || stops || !queue.length) return;
+    const job = queue.shift();
+    if (job.init.signal?.aborted) { job.reject(abortError()); drain(); return; }
+    active = job;
+    try { await run(job); } finally { active = null; drain(); }
+  }
+  function cancelPending() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!queue[i].stop) queue.splice(i, 1)[0].reject(abortError());
+    }
+    if (active?.poll) { active.cancelledByStop = true; active.controller?.abort(); }
+  }
+  window.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+    const kind = details(input, init);
+    const job = {input, init, resolve, reject, ...kind};
+    if (document.hidden && kind.poll) { reject(abortError()); return; }
+    if (kind.stop) {
+      cancelPending();
+      // A stop never waits in the browser's ordinary queue. An existing UART
+      // transaction may still occupy the firmware server until it completes.
+      stops++;
+      run(job).finally(() => { stops--; drain(); });
+    } else {
+      if (stops) { reject(abortError()); return; }
+      // Polls are disposable; do not build up stale requests behind a command.
+      if (kind.poll && (active || queue.length)) { reject(abortError()); return; }
+      queue.push(job);
+      drain();
+    }
+  });
+  window.T19Transport = {cancelPending, get busy() { return !!active || stops > 0 || queue.length > 0; }};
+  document.addEventListener('visibilitychange', () => { if (document.hidden && active?.poll) active.controller?.abort(); });
+  window.addEventListener('unhandledrejection', event => { report(event.reason?.message || 'Request failed'); event.preventDefault(); });
+})();
+
+</script><script>async function T19ToolStop(){
+document.getElementById('request-feedback').textContent='STOP S3 sent, awaiting acknowledgement…';
+try{await fetch('/s3/ui/stop');document.getElementById('request-feedback').textContent='S3 STOP Confirmed'}catch(e){document.getElementById('request-feedback').textContent='Stop unconfirmed: '+e.message}}
+</script>
+<main>
+  <p><a href="/s3">&larr; S3</a> · <a href="/s3/goal">Goal</a> · <a href="/s3/auto">Cube auto</a></p>
+  <h1>Team 19 Robot</h1>
+  <p id="status" role="status">Ready</p>
+  <section class="test" aria-labelledby="beacon-heading">
+    <h2 id="beacon-heading">4.2.EC3 Beacon</h2>
+    <p class="instructions">Press Start Auto Face once. The rover turns continuously and uses a slower final approach. It stops to check the result and applies continuous low-speed correction if needed. Both channels clipped: scan the boundaries and return to their estimated midpoint. Auto Face ends automatically. Keep space clear.</p>
+    <div class="test-controls" role="group" aria-label="Beacon control">
+      <button type="button" id="beacon-auto"><span class="label">Start Auto Face</span></button>
+    </div>
+    <table class="readings" aria-label="Live beacon readings">
+      <tbody>
+        <tr><th scope="row">Frequency</th><td id="beacon-freq" colspan="2">—</td></tr>
+        <tr><th scope="row">Auto Face status</th><td id="beacon-mode" colspan="2">Idle</td></tr>
+        <tr><th scope="row">Clipped samples L / R</th><td id="beacon-lclip">--</td><td id="beacon-rclip">--</td></tr>
+        <tr><th scope="row">Direction</th><td id="beacon-side" colspan="2">—</td></tr>
+        <tr><th scope="row">Signal L / R (raw ADC p-p)</th><td id="beacon-lpp">—</td><td id="beacon-rpp">—</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <fieldset class="speed-settings">
+    <legend>Beacon Settings (S3)</legend>
+    <div class="speed-fields">
+      <label>Turn sign <input id="ts" type="number" min="-1" max="1" step="2"></label>
+      <label>Right gain <input id="rg" type="number" step="0.01"></label>
+    </div>
+    <div class="test-controls">
+      <button type="button" id="cfg-save">Save</button>
+      <button type="button" id="cfg-cal">Calibrate gain (beacon straight ahead)</button>
+    </div>
+    <p id="cfg-note">Turn sign -1 if the rover turns away from the beacon. Right gain = L p-p / R p-p with the beacon straight ahead.</p>
+  </fieldset>
+</main>
+<script>
+  const statusMessage = document.querySelector("#status");
+  const beaconCells = {
+    freq: document.querySelector("#beacon-freq"),
+    side: document.querySelector("#beacon-side"),
+    lpp: document.querySelector("#beacon-lpp"),
+    rpp: document.querySelector("#beacon-rpp"),
+    mode: document.querySelector("#beacon-mode"),
+    lclip: document.querySelector("#beacon-lclip"),
+    rclip: document.querySelector("#beacon-rclip")
+  };
+
+  function showBeacon(b) {
+    beaconCells.freq.textContent = b ? b.freq : "—";
+    beaconCells.lpp.textContent = b ? String(b.lpp) : "—";
+    beaconCells.rpp.textContent = b ? String(b.rpp) : "—";
+    beaconCells.mode.textContent = b ? b.mode : "Unavailable";
+    beaconCells.lclip.textContent = b ? (b.lclip / 10).toFixed(1) + "%" : "--";
+    beaconCells.rclip.textContent = b ? (b.rclip / 10).toFixed(1) + "%" : "--";
+    if (!b) { beaconCells.side.textContent = "—"; return; }
+    const found = b.freq === "25Hz" || b.freq === "662Hz";
+    const where = b.conflict ? "Different beacons" : !b.valid ? "ADC data invalid" :
+                  !found ? "Not identified" : b.clipped ? "Clipped: direction needs scan" :
+                  b.aligned ? "Aligned" : b.err < -b.stopBand ? "Left" :
+                  b.err > b.stopBand ? "Right" : "Balanced (awaiting settled confirmation)";
+    beaconCells.side.textContent = where + " (err " + b.err.toFixed(3) + ")";
+  }
+
+  const ts = document.querySelector("#ts"), rg = document.querySelector("#rg");
+  const cfgNote = document.querySelector("#cfg-note");
+  let cfgFilled = false;
+  function showCfg(j) {
+    if (!cfgFilled) { ts.value = j.ts; rg.value = j.rg; cfgFilled = true; }
+    cfgNote.textContent = j.note + " · Last run: " + j.last;
+  }
+
+  // Each request goes to the S3 over the drive's UART link and costs 1 SP, so Auto Face is polled
+  // every 0.5 s only while it runs. Stop is always sent, even while another request is waiting.
+  let beaconBusy = false;
+  async function beaconCmd(c, q = "", force = false) {
+    if (beaconBusy && !force) return null;
+    beaconBusy = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    try {
+      const response = await fetch("/s3/beacon/cmd?c=" + c + q, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("rejected");
+      const j = await response.json();
+      showBeacon(j.beacon);
+      showCfg(j);
+      return j;
+    } catch {
+      showBeacon(null);
+      return null;
+    } finally {
+      clearTimeout(timeout);
+      beaconBusy = false;
+    }
+  }
+
+  const autoButton = document.querySelector("#beacon-auto");
+  let autoRun = null, autoTimer = null;
+  function showAuto(on) {
+    autoButton.classList.toggle("on", on);
+    autoButton.querySelector(".label").textContent = on ? "Cancel Auto Face" : "Start Auto Face";
+  }
+  function endAuto() { autoRun = null; clearInterval(autoTimer); autoTimer = null; showAuto(false); }
+  function stopAuto(message) {
+    endAuto();
+    statusMessage.textContent = message;
+    beaconCmd("stop", "", true);
+  }
+  // The S3 already stopped this run. Ignore replies from an earlier run.
+  function finishAutoFromTelemetry(b) {
+    if (!b || !autoRun || b.generation !== autoRun.generation || b.running) return;
+    endAuto();
+    if (b.completed) statusMessage.textContent = b.estimated ?
+      "Estimated saturation midpoint reached. Auto Face has ended." : "Alignment complete. Auto Face has ended.";
+    else statusMessage.textContent = "Auto Face stopped: " + b.mode;
+  }
+  function followRun(generation) {
+    autoRun = { generation };
+    showAuto(true);
+    autoTimer = setInterval(async () => {
+      const j = await beaconCmd("status");
+      if (j) finishAutoFromTelemetry(j.beacon);
+    }, 500);
+  }
+  autoButton.addEventListener("click", async () => {
+    if (autoRun) { stopAuto("Auto face stopped."); return; }
+    showAuto(true);
+    statusMessage.textContent = "Aligning: continuous turn with a low-speed final approach.";
+    const j = await beaconCmd("start", "", true);
+    if (!j || !j.beacon.running) {
+      showAuto(false);
+      statusMessage.textContent = j ? "Auto Face stopped: " + j.beacon.mode : "No reply from robot";
+      return;
+    }
+    followRun(j.beacon.generation);
+  });
+  window.addEventListener("blur", () => { if (autoRun) stopAuto("Control released."); });
+  window.addEventListener("pagehide", () => { if (autoRun) fetch("/s3/beacon/cmd?c=stop", { keepalive: true }); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && autoRun) stopAuto("Control released."); });
+
+  document.querySelector("#cfg-save").addEventListener("click", () =>
+    beaconCmd("cfg", "&ts=" + encodeURIComponent(ts.value) + "&rg=" + encodeURIComponent(rg.value), true));
+  document.querySelector("#cfg-cal").addEventListener("click", async () => {
+    cfgFilled = false;
+    await beaconCmd("cal", "", true);
+  });
+
+  beaconCmd("status").then(j => { if (j && j.beacon.running) followRun(j.beacon.generation); });
+</script>
+</html>

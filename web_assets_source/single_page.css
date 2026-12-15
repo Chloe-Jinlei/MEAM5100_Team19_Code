@@ -1,0 +1,16 @@
+/* Single-page workspace; all sections remain in the document. */
+html{scroll-behavior:smooth;scroll-padding-top:150px}
+main{max-width:1240px;padding:28px 24px}
+.app-head h1{font-size:34px}.app-head p{max-width:650px;line-height:1.6}
+.section-menu{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;overflow:visible;gap:6px;padding:12px;background:#f5f8f7f5;backdrop-filter:blur(12px);border:1px solid #ccdcd7;border-radius:12px;box-shadow:0 4px 15px #183a3b0a}
+.section-menu button{padding:8px 11px;font-size:12px;min-height:36px}
+.workspace-section{scroll-margin-top:150px;padding:24px 0 30px;border-bottom:1px solid #cedcd7}
+.workspace-section>.view-heading{margin:0 0 16px}.workspace-section>.view-heading h2{font-size:24px}
+.section-number{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;background:#183a3b;color:#fff;border-radius:10px;font-size:14px;vertical-align:middle;margin-right:8px}
+.workspace-section>.muted{margin:-5px 0 18px}
+.tool-host{min-height:160px;border:1px solid #d4e1dc;border-radius:14px;overflow:hidden;background:#fff;padding:16px}
+.tool-host.loaded{padding:0;background:#101822}.tool-host iframe{display:block;width:100%;height:700px;border:0;background:transparent}
+.tool-loading{color:#59716b;line-height:1.6}.load-tool{padding:10px 16px;border-radius:8px;border:1px solid #bacfc7;background:#eaf2ed;color:#214d40;cursor:pointer}
+.workspace-section .cards{align-items:start}.workspace-section .drive-columns{align-items:start}
+.stop-dock{z-index:40}.app-footer{margin-top:24px}
+@media(max-width:700px){main{padding:18px 12px}.app-head h1{font-size:27px}.app-head{align-items:flex-start}.version{font-size:10px;padding:7px}.section-menu{flex-wrap:nowrap;overflow-x:auto;padding:9px;gap:4px;border-radius:9px}.section-menu button{font-size:12px;flex:none}.workspace-section{scroll-margin-top:72px;padding:22px 0}.workspace-section>.view-heading h2{font-size:21px}.tool-host{padding:10px}.tool-host.loaded{padding:0}html{scroll-padding-top:75px}.dock-inner{gap:10px}.stop-dock{padding:10px}.stop-dock button{flex-basis:142px}.dock-copy span{font-size:10px}}

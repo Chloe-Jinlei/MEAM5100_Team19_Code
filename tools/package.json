@@ -1,0 +1,6 @@
+{
+  "name": "team19-offline-ui-checks",
+  "private": true,
+  "scripts": { "test": "node test_single_page.cjs" },
+  "devDependencies": { "playwright": "1.62.1" }
+}
